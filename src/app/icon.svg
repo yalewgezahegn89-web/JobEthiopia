@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>JobEthiopia favicon</title>
+  <rect width="512" height="512" rx="112" fill="#082B5B"/>
+  <!-- Briefcase handle -->
+  <path d="M190 150v-25c0-19 15-34 34-34h64c19 0 34 15 34 34v25" fill="none" stroke="#FFFFFF" stroke-width="25" stroke-linecap="round"/>
+  <!-- Briefcase body -->
+  <rect x="78" y="145" width="356" height="270" rx="38" fill="#FFFFFF"/>
+  <!-- Lid / strap -->
+  <path d="M79 226h354v45c0 21-17 38-38 38H117c-21 0-38-17-38-38z" fill="#EAF1FA"/>
+  <path d="M80 264c92 34 260 34 352 0" fill="none" stroke="#082B5B" stroke-width="17" stroke-linecap="round"/>
+  <!-- Lock -->
+  <rect x="222" y="246" width="68" height="61" rx="13" fill="#082B5B"/>
+  <rect x="237" y="259" width="38" height="34" rx="7" fill="#FFFFFF"/>
+  <!-- Verified badge -->
+  <circle cx="370" cy="355" r="78" fill="#00A83B" stroke="#FFFFFF" stroke-width="15"/>
+  <path d="M330 355l27 28 55-61" fill="none" stroke="#FFFFFF" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Ethiopian color accent -->
+  <path d="M35 455c80-42 150-42 232-18" fill="none" stroke="#009639" stroke-width="16" stroke-linecap="round"/>
+  <path d="M35 477c80-42 150-42 232-18" fill="none" stroke="#FEDD00" stroke-width="16" stroke-linecap="round"/>
+  <path d="M35 499c80-42 150-42 232-18" fill="none" stroke="#DA291C" stroke-width="16" stroke-linecap="round"/>
+</svg>

@@ -43,11 +43,18 @@ beforeEach(() => {
 
 describe("SavedJobList", () => {
   it("renders an active saved job with an Active badge and its title link", () => {
-    const html = render([item()]);
-    expect(html).toContain("Accountant");
-    expect(html).toContain('href="/jobs/22222222-2222-4222-8222-222222222222"');
-    expect(html).toContain("Active");
-    expect(html).toContain("Addis Ababa");
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-01T00:00:00.000Z"));
+
+    try {
+      const html = render([item()]);
+      expect(html).toContain("Accountant");
+      expect(html).toContain('href="/jobs/22222222-2222-4222-8222-222222222222"');
+      expect(html).toContain("Active");
+      expect(html).toContain("Addis Ababa");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("marks a published job closing this week as Closing soon", () => {
