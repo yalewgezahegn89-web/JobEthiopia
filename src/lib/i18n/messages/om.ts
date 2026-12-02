@@ -1166,6 +1166,10 @@ cv: {
     footerNavLabel: "Baqqii gubbaa",
     contact: "Nu qunnamaa",
   },
+  publicNav: {
+    about: "Waa'ee keenyaa",
+    faq: "Gaaffiiwwan yeroo baay'ee gaafataman",
+  },
   legalNav: {
     privacy: "Siyaasa Dhuugaa",
     terms: "Shartii Fayyadamaa",

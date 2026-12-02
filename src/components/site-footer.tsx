@@ -26,6 +26,8 @@ export default async function SiteFooter() {
     { href: "/professions", label: t.nav.professions },
     { href: "/locations", label: t.nav.locations },
     { href: "/careers", label: t.nav.careers },
+    { href: "/about", label: t.publicNav.about },
+    { href: "/faq", label: t.publicNav.faq },
     { href: "/contact", label: t.footer.contact },
     { href: "/privacy", label: t.legalNav.privacy },
     { href: "/terms", label: t.legalNav.terms },

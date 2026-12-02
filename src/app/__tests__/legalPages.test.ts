@@ -102,6 +102,70 @@ describe("legal pages", () => {
     const html = await render(pages[0], "en");
     expect(html).toContain("Production SMS delivery is not currently implemented");
   });
+
+  it("does not render literal template placeholders in Afaan Oromo", async () => {
+    for (const page of pages) {
+      const html = await render(page, "om");
+      expect(html).not.toContain("${");
+      expect(html).not.toContain("LEGAL_OPERATOR");
+    }
+  });
+
+  it("renders accurate application notification and team addition disclosures", async () => {
+    const expectations = {
+      en: {
+        required: [
+          "used to send you a confirmation email",
+          "The employer receives an in-app notification containing your name.",
+          "An existing active organization administrator can be added by email.",
+        ],
+        forbidden: ["to notify the employer", "invite a team member"],
+      },
+      am: {
+        required: [
+          "የማረጋገጫ ኢሜይል ለመላክ ጥቅም ላይ ይውላሉ",
+          "አሰሪው ስምዎን የያዘ በመተግበሪያው ውስጥ ያለ ማሳወቂያ ይቀበላል",
+          "ነባርና ንቁ የሆነ የድርጅት አስተዳዳሪ በኢሜይል አድራሻ ሊጨመር ይችላል",
+        ],
+        forbidden: ["አሰሪውን ለማሳወቅም", "ከጋበዙ"],
+      },
+      om: {
+        required: [
+          "imeelii mirkaneessaa sii darbisuuf fayyadanna",
+          "Warra qacaraa immoo maqaa kee qabu himannaa tajaajila keessa jiru ni argatu",
+          "Hojjataan dhaabaa durii jiru fi hojii irra jiru imeelii isaatiin gamaatti dabaluu",
+        ],
+        forbidden: ["warra qacaraa beeksisuuf", "afferte"],
+      },
+    } as const;
+
+    for (const locale of ["en", "am", "om"] as const) {
+      const html = await render(pages[0], locale);
+      for (const phrase of expectations[locale].required) {
+        expect(html).toContain(phrase);
+      }
+      for (const phrase of expectations[locale].forbidden) {
+        expect(html).not.toContain(phrase);
+      }
+    }
+  });
+
+  it("renders consistent first-party ad measurement disclosures", async () => {
+    const forbiddenOldText = {
+      en: "These analytics are not used for advertising.",
+      am: "ይህ ትንታኔ ለማስታወቂያ ጥቅም ላይ አይውልም።",
+      om: "Xiinxalli kun beeksannaaaf hin fayyadamu.",
+    } as const;
+
+    for (const locale of ["en", "am", "om"] as const) {
+      for (const page of [pages[0], pages[2]]) {
+        const html = await render(page, locale);
+        expect(html).toContain("ad_impression");
+        expect(html).toContain("ad_click");
+        expect(html).not.toContain(forbiddenOldText[locale]);
+      }
+    }
+  });
 });
 
 describe("legal page metadata", () => {

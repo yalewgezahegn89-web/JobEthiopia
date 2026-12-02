@@ -1178,6 +1178,10 @@ export const en = {
     footerNavLabel: "Footer",
     contact: "Contact",
   },
+  publicNav: {
+    about: "About",
+    faq: "FAQ",
+  },
   legalNav: {
     privacy: "Privacy Policy",
     terms: "Terms of Use",

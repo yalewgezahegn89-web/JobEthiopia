@@ -6,11 +6,11 @@ import { categories } from "@/db/schema/categories";
 import { professions } from "@/db/schema/professions";
 import { locations } from "@/db/schema/locations";
 import { careerArticles } from "@/db/schema/careerArticles";
-import { DEFAULT_STALE_MAX_AGE_DAYS } from "@/lib/jobs/public";
 import { LOCALES } from "@/lib/i18n/locale";
 import { localizePath } from "@/lib/i18n/routing";
-import { LEGAL_PAGE_KEYS, legalPagePath } from "@/lib/legal/paths";
+import { DEFAULT_STALE_MAX_AGE_DAYS } from "@/lib/jobs/public";
 import { LEGAL_OPERATOR } from "@/lib/legal/operator";
+import { LEGAL_PAGE_KEYS, legalPagePath } from "@/lib/legal/paths";
 import { X_DEFAULT_LOCALE } from "@/lib/seo/constants";
 
 export const SITEMAP_PAGE_LIMIT = 500;
@@ -31,6 +31,8 @@ export const PUBLIC_STATIC_PATHS = [
   "/careers",
   "/contact",
 ] as const;
+
+export const PUBLIC_INFORMATION_PATHS = ["/about", "/faq"] as const;
 
 export type SitemapUrlInput = {
   path: string;
@@ -201,6 +203,7 @@ export function legalSitemapEntries(): SitemapUrlInput[] {
   );
 }
 
+
 export function buildSitemapUrls(data: SitemapData): SitemapUrlInput[] {
   const jobUrls = data.jobs.map((job) => ({ path: `/jobs/${job.id}` }));
   const organizationUrls = data.organizations.map((org) => ({
@@ -221,6 +224,7 @@ export function buildSitemapUrls(data: SitemapData): SitemapUrlInput[] {
 
   return [
     ...localizedSitemapEntries(data.staticPaths),
+    ...localizedSitemapEntries(PUBLIC_INFORMATION_PATHS),
     ...legalSitemapEntries(),
     ...jobUrls,
     ...organizationUrls,

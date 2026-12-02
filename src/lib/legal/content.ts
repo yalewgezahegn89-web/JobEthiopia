@@ -64,8 +64,8 @@ const en: LegalContent = {
           "Candidate accounts and profiles. When you register we collect your full name, email address and password. Your password is stored only as a salted scrypt hash and never in plain text. We also store your email-verification status, account role and account status. In your candidate profile you may add a phone number, location, professional summary, total years of experience and education.",
           "CVs and cover letters. If you use our career tools, we store the CV details you enter, such as your professional summary, phone number, location, website, work experience, education, skills and certifications. We also store cover letters you create, including the target position, employer, recipient and letter text. Your name and email address are taken from your account and are not stored separately in CV or cover-letter records.",
           "Uploaded resumes. When you apply with a resume, we store the PDF file privately in configurable S3-compatible object storage and record its storage key, display filename, MIME type and size in our database. Resumes are not placed in a public folder.",
-          "Applications. We record the job you apply to, the cover-letter text you submit, application status and timestamps, and any employer notes attached to the application. When you apply, your name and email address from your account are also used to send you a confirmation email and to notify the employer.",
-          "Employers and organizations. Employer onboarding collects the admin contact's name, email address, password and phone number, together with organization details such as name, industry, website, contact phone, description and location. Staff may keep review notes. If you invite a team member, we store the email address you provide; once the person appears on a team, their name and email address are visible to other team members.",
+          "Applications. We record the job you apply to, the cover-letter text you submit, application status and timestamps, and any employer notes attached to the application. When you apply, your name and email address from your account are used to send you a confirmation email. The employer receives an in-app notification containing your name.",
+          "Employers and organizations. Employer onboarding collects the admin contact's name, email address, password and phone number, together with organization details such as name, industry, website, contact phone, description and location. Staff may keep review notes. An existing active organization administrator can be added by email. Their name and email address are then visible to other team members.",
           "Google and Telegram sign-in. If you sign in with Google, we receive your Google account identifier, email address, name, given and family names, and a profile picture URL. We store the identifier, email and a display name; the picture URL is received but not stored. If you sign in with Telegram, we receive your Telegram user identifier and display name (which may be derived from your username). We do not receive or store Telegram chat IDs, messages, or your password.",
           "Phone data. If you use phone sign-in, we store your phone number in international (E.164) format, a hash of the one-time code, and verification timestamps. Production SMS delivery is not currently implemented: a code can be generated and stored, but no SMS provider is connected to send it, so phone sign-in is not currently usable in production.",
           "Saved jobs, alerts and notifications. We store jobs you save, job alerts you create (name, keywords, category, profession, location, employment type, frequency and locale), a hash of the unsubscribe token, alert delivery records, and in-app notifications. Notifications sent to employers may include a candidate's name.",
@@ -103,6 +103,7 @@ const en: LegalContent = {
         heading: "5. Advertising",
         paragraphs: [
           "JobEthiopia does not currently have Google AdSense or any third-party advertising network integrated, and no advertising cookies are currently used.",
+          "First-party analytics may record ad_impression and ad_click events with a code-defined placement ID for ad measurement when monetization is enabled. This does not enable personalized advertising, third-party ad cookies, or AdSense by itself.",
           "We may introduce Google AdSense or other advertising in the future. When advertising is enabled, Google and other advertising partners may use cookies or similar technologies for ad delivery and personalization, and may collect information such as your IP address and browsing activity. We will update this policy before advertising is enabled.",
           "You can learn about opting out of personalized advertising through the resources below. These links are provided for future use; they do not change anything today because no advertising cookies are currently set.",
         ],
@@ -264,7 +265,7 @@ const en: LegalContent = {
       {
         heading: "4. First-party analytics without tracking cookies",
         paragraphs: [
-          "Our analytics are recorded on our own servers. They use an allowlisted set of events and page-route patterns, and do not set cookies, read advertising identifiers, or collect IP addresses, user agents, email addresses or user IDs. Events are retained for 365 days. These analytics are not used for advertising.",
+          "Our analytics are recorded on our own servers. They use an allowlisted set of events and page-route patterns, and do not set cookies, read advertising identifiers, or collect IP addresses, user agents, email addresses or user IDs. Events are retained for 365 days. First-party analytics may record ad_impression and ad_click events with a code-defined placement ID for ad measurement when monetization is enabled. This does not enable personalized advertising, third-party ad cookies, or AdSense by itself.",
         ],
       },
       {
@@ -316,8 +317,8 @@ const am: LegalContent = {
           "የእጩ መለያዎችና መገለጫዎች። ሲመዘገቡ ሙሉ ስምዎን፣ የኢሜይል አድራሻዎንና የይለፍ ቃልዎን እንሰበስባለን። የይለፍ ቃልዎ እንደ ጨው የተጨመረበት scrypt hash ብቻ ነው የሚከማቸው፣ በግልጽ ጽሑፍ ፈጽሞ አይከማችም። የኢሜይል ማረጋገጫ ሁኔታዎን፣ የመለያ ሚናዎንና ሁኔታዎንም እናከማቻለን። በመገለጫዎ ውስጥ የስልክ ቁጥር፣ አካባቢ፣ ሙያዊ ማጠቃለያ፣ የሥራ ዓመታትና ትምህርት ማከል ይችላሉ።",
           "ሲቪዎችና የሽፋን ደብዳቤዎች። የሙያ መሳሪያችንን ከተጠቀሙ የሚያስገቧቸውን የሲቪ ዝርዝሮች እናከማቻለን፡ ሙያዊ ማጠቃለያ፣ ስልክ ቁጥር፣ አካባቢ፣ ድረ-ገፅ፣ የሥራ ልምድ፣ ትምህርት፣ ክህሎቶችና ምስክርነቶች። የሚፈጥሯቸውን የሽፋን ደብዳቤዎችም እናከማቻለን፡ ኢላማ የሆነው የሥራ መደብ፣ አሰሪ፣ ተቀባይና የደብዳቤው ጽሑፍ። ስምዎና የኢሜይል አድራሻዎ ከመለያዎ የሚወሰዱ እንጂ በሲቪ ወይም በደብዳቤ መዝገቦች ውስጥ ለየት ብለው አይከማቹም።",
           "የሚሰቀሉ የሲቪ ፋይሎች። በሲቪ ሲያመለክቱ ፒዲኤፍ ፋይሉን በሚዋቀር የግል S3-ተኳሃኝ ማከማቻ ውስጥ እናከማቻለን፤ የማከማቻ ቁልፉን፣ የሚታየው የፋይል ስም፣ MIME ዓይነትና መጠኑንም በመረጃ ቋታችን ውስጥ እንመዘግባለን። ፋይሎቹ በሕዝብ አቃፊ ውስጥ አይቀመጡም።",
-          "ማመልከቻዎች። የሚያመለክቱበት ሥራ፣ የሚልኩት የሽፋን ደብዳቤ ጽሑፍ፣ የማመልከቻ ሁኔታና ጊዜዎች፣ እንዲሁም ከማመልከቻው ጋር የተያያዙ የአሰሪ ማስታወሻዎች እንመዘግባለን። ሲያመለክቱ ስምዎና የኢሜይል አድራሻዎ ለማረጋገጫ ኢሜይል ለመላክና አሰሪውን ለማሳወቅም ጥቅም ላይ ይውላሉ።",
-          "አሰሪዎችና ድርጅቶች። የአሰሪ ምዝገባ የአስተዳዳሪውን ስም፣ ኢሜይል፣ የይለፍ ቃልና ስልክ ቁጥር፣ እንዲሁም የድርጅቱን ስም፣ ኢንዱስትሪ፣ ድረ-ገፅ፣ የእውቂያ ስልክ፣ መግለጫና አካባቢ ይሰበስባል። ሠራተኞች የግምገማ ማስታወሻዎች ሊኖራቸው ይችላል። የቡድን አባል ከጋበዙ የሚሰጡትን የኢሜይል አድራሻ እናከማቻለን፤ አባሉ በቡድኑ ውስጥ ከታየ በኋላ ስሙና ኢሜይሉ ለሌሎች የቡድን አባላት ይታያል።",
+          "ማመልከቻዎች። የሚያመለክቱበት ሥራ፣ የሚልኩት የሽፋን ደብዳቤ ጽሑፍ፣ የማመልከቻ ሁኔታና ጊዜዎች፣ እንዲሁም ከማመልከቻው ጋር የተያያዙ የአሰሪ ማስታወሻዎች እንመዘግባለን። ሲያመለክቱ ስምዎና የኢሜይል አድራሻዎ የማረጋገጫ ኢሜይል ለመላክ ጥቅም ላይ ይውላሉ። አሰሪው ስምዎን የያዘ በመተግበሪያው ውስጥ ያለ ማሳወቂያ ይቀበላል።",
+          "አሰሪዎችና ድርጅቶች። የአሰሪ ምዝገባ የአስተዳዳሪውን ስም፣ ኢሜይል፣ የይለፍ ቃልና ስልክ ቁጥር፣ እንዲሁም የድርጅቱን ስም፣ ኢንዱስትሪ፣ ድረ-ገፅ፣ የእውቂያ ስልክ፣ መግለጫና አካባቢ ይሰበስባል። ሠራተኞች የግምገማ ማስታወሻዎች ሊኖራቸው ይችላል። ነባርና ንቁ የሆነ የድርጅት አስተዳዳሪ በኢሜይል አድራሻ ሊጨመር ይችላል፤ ከተጨመረ በኋላ ስሙና ኢሜይሉ ለሌሎች የቡድን አባላት ይታያል።",
           "በGoogleና Telegram መግባት። በGoogle ከገቡ የGoogle መለያ ቁጥርዎን፣ ኢሜይልዎን፣ ስምዎን፣ የመጀመሪያና የአባት ስምዎንና የምስል አድራሻዎን እንቀበላለን። መለያውን፣ ኢሜይሉንና የሚታየውን ስም እናከማቻለን፤ የምስሉ አድራሻ ግን ሳይከማች ይቀበላል። በTelegram ከገቡ የTelegram ተጠቃሚ መለያዎንና የሚታየውን ስምዎን (ከተጠቃሚ ስምዎ ሊመጣ የሚችል) እንቀበላለን። የTelegram ውይይት መለያዎችን፣ መልእክቶችን ወይም የይለፍ ቃልዎን አንቀበልም፤ አናከማችምም።",
           "የስልክ መረጃ። የስልክ መግቢያ ከተጠቀሙ ስልክ ቁጥርዎን በዓለም አቀፍ (E.164) ቅርጸት፣ የአንድ ጊዜ ኮዱን hash፣ የማረጋገጫ ጊዜዎችን እናከማቻለን። በምርት አካባቢ የኤስኤምኤስ መላክ በአሁኑ ጊዜ የለም፡ ኮድ ሊፈጠርና ሊከማች ቢችልም ለመላክ የተገናኘ የኤስኤምኤስ አገልግሎት አቅራቢ የለም፤ ስለዚህ የስልክ መግቢያ በምርት አካባቢ አሁን ሊሠራ አይችልም።",
           "የተቀመጡ ሥራዎች፣ ማንቂያዎችና ማሳወቂያዎች። የተቀመጧቸውን ሥራዎች፣ የሚፈጥሯቸውን የሥራ ማንቂያዎች (ስም፣ ቁልፍ ቃላት፣ ምድብ፣ ሙያ፣ አካባቢ፣ የሥራ ዓይነት፣ ድግግሞሽና ቋንቋ)፣ የመመሪያ (unsubscribe) ማስመሰያ hash፣ የማንቂያ መላክ መዝገቦችና በመተግበሪያው ውስጥ ያሉ ማሳወቂያዎችን እናከማቻለን። ለአሰሪዎች የሚላኩ ማሳወቂያዎች የእጩውን ስም ሊያካትቱ ይችላሉ።",
@@ -355,6 +356,7 @@ const am: LegalContent = {
         heading: "5. ማስታወቂያ",
         paragraphs: [
           "JobEthiopia በአሁኑ ጊዜ Google AdSense ወምሳሌ ማንኛውንም የማስታወቂያ አውታረ መረብ አልተቀናጀም፤ የማስታወቂያ ኩኪዎችም አሁን አይጠቀሙም።",
+          "የመጀመሪያ-ወገን ትንታኔ፣ ገቢ ማግኛ ባህሪ ሲነቃ፣ ለማስታወቂያ መለኪያ ad_impressionና ad_click የሚባሉትን፣ በኮድ ከተገለጸ የአቀማመጫ መለያ ጋር ሊመዘግብ ይችላል። ይህ ብቻውን ግላዊ ማስታወቂያን፣ የሌላ ወገን የማስታወቂያ ኩኪዎችን ወይም AdSenseን አያነቃም።",
           "ወደፊት Google AdSense ወይም ሌላ ማስታወቂያ ልናስተዋውቅ እንችላለን። ማስታወቂያ ሲነቃ Googleና ሌሎች የማስታወቂያ አጋሮች ማስታወቂያ ለማድረስና ለግል ለማበጀት ኩኪዎችን ወይም ተመሳሳይ ቴክኖሎጂዎችን ሊጠቀሙና የአይፒ አድራሻዎንና የአሰሳ እንቅስቃሴዎን ሊሰበስቡ ይችላሉ። ማስታወቂያ ከመነቃቱ በፊት ይህን መመሪያ እናሻሽላለን።",
           "ስለ ግላዊ ያልሆነ ማስታወቂያ መርጦ መውጣት ከሚከተሉት ምንጮች ማወቅ ይችላሉ። እነዚህ አገናኞች ለወደፊት ጥቅም የቀረቡ ናቸው፤ አሁን ምንም የማስታወቂያ ኩኪ ስለሌለ ምንም ለውጥ አያመጡም።",
         ],
@@ -515,7 +517,7 @@ const am: LegalContent = {
       {
         heading: "4. የመጀመሪያ-ወገን ትንታኔ ያለ ክትትል ኩኪዎች",
         paragraphs: [
-          "ትንታኔው በራሳችን አገልጋዮች ላይ ይመዘገባል። የተፈቀደላቸው ክስተቶችና የገፅ መንገድ ንድፎችን ብቻ ይጠቀማል፤ ኩኪዎችን አያስቀምጥም፣ የማስታወቂያ መለያዎችን አያነብም፣ የአይፒ አድራሻ፣ የአሳሽ መረጃ፣ የኢሜይል አድራሻ ወይም የተጠቃሚ መለያ አይሰበስብም። ክስተቶች ለ365 ቀናት ይቀመጣሉ። ይህ ትንታኔ ለማስታወቂያ ጥቅም ላይ አይውልም።",
+          "ትንታኔው በራሳችን አገልጋዮች ላይ ይመዘገባል። የተፈቀደላቸው ክስተቶችና የገፅ መንገድ ንድፎችን ብቻ ይጠቀማል፤ ኩኪዎችን አያስቀምጥም፣ የማስታወቂያ መለያዎችን አያነብም፣ የአይፒ አድራሻ፣ የአሳሽ መረጃ፣ የኢሜይል አድራሻ ወይም የተጠቃሚ መለያ አይሰበስብም። ክስተቶች ለ365 ቀናት ይቀመጣሉ። የመጀመሪያ-ወገን ትንታኔ፣ ገቢ ማግኛ ባህሪ ሲነቃ፣ ለማስታወቂያ መለኪያ ad_impressionና ad_click የሚባሉትን፣ በኮድ ከተገለጸ የአቀማመጫ መለያ ጋር ሊመዘግብ ይችላል። ይህ ብቻውን ግላዊ ማስታወቂያን፣ የሌላ ወገን የማስታወቂያ ኩኪዎችን ወይም AdSenseን አያነቃም።",
         ],
       },
       {
@@ -567,8 +569,8 @@ const om: LegalContent = {
           "Herregaa fi saanduqa namootaa. Yeroo galattoon maqaa kee guutu, imeelii fi jecha icciitii funaanna. Jechi icciitii kee akka saltii qabameetti (scrypt hash) qofa kuufama; iddoo ulfaataa hin kuufamu. Haala mirkaneessaa imeelii, maqaa herregaa fi haala herregaa kaa'uu nutti kuufama. Saanduqa keessatti lakkoofsa bilbilaa, iddoo, ibsa hojii, waggaa hojii fi barumsa dabaluu dandeessa.",
           "CV fi kaadhuwwan uwwisaa. Meeshaalee hojii keenyatti yoo fayyadamtellee, CV kee kan barreessite kuufanna: ibsa hojii, lakkoofsa bilbilaa, iddoo, weebsaayitii, hojii furyii, barumsa, dandeettii fi shiboo'ii. Kaadhuyyuu kan uumte kuufanna: maqaa hojii, warra qacaru, fudhatuu fi zaayita kaadhuhii. Maqaa fi imeelii kee herregaa keessaa fudhanna; saanduqa ykn kaadhutti addaan hin kuufannu.",
           "PDF'n darbii galchite. Yeroo CVn darbii galchitu, PDFn kee iddoo kuusaa S3-fi walqixa ta'ee darbii keessatti kuufama; kaallii kuusaa, maqaa faayilii, gosa MIME fi guddina isaa kanniin immoo database keessatti galchina. Faayiloonni iddoo hawaatti hin kaa'aman.",
-          "Darbiiwwan. Hojii darbii galchitte, zaayita kaadhuhii darbii galchite, haala darbii fi yeroo, fi dubbisa warra qacaraa kan darbii kanaa galchina. Yeroo galchittellee maqaa fi imeelii kee imeelii mirkaneessaa fi warra qacaraa beeksisuuf fayyadanna.",
-          "Warra qacaraa fi dhaabota. Galii warra qacaraa maqaa, imeelii, jecha icciitii fi lakkoofsa bilbilaa hojii eessaa jiru, fi maqaa dhaabaa, industirii, weebsaayitii, lakkoofsa bilbilaa, ibsa fi iddoo dabalatee funaanna. Hojjattonni dubbisa madda'uu qaban. Yeroo nama gamaatti afferte imeelii kenname kuufanna; yeroo nama kun gamaatti mul'atu maqaa fi imeelii isaa gamaattii birootti mul'atu.",
+          "Darbiiwwan. Hojii darbii galchitte, zaayita kaadhuhii darbii galchite, haala darbii fi yeroo, fi dubbisa warra qacaraa kan darbii kanaa galchina. Yeroo galchitte maqaa fi imeelii kee imeelii mirkaneessaa sii darbisuuf fayyadanna. Warra qacaraa immoo maqaa kee qabu himannaa tajaajila keessa jiru ni argatu.",
+          "Warra qacaraa fi dhaabota. Galii warra qacaraa maqaa, imeelii, jecha icciitii fi lakkoofsa bilbilaa hojii eessaa jiru, fi maqaa dhaabaa, industirii, weebsaayitii, lakkoofsa bilbilaa, ibsa fi iddoo dabalatee funaanna. Hojjattonni dubbisa madda'uu qaban. Hojjataan dhaabaa durii jiru fi hojii irra jiru imeelii isaatiin gamaatti dabaluu danda'a; yeroo dabalamee booda maqaa fi imeelii isaa gamaattii birootti mul'atu.",
           "Galii Google fi Telegramtiin. Yeroo Googletiin galattu ID herregaa Google, imeelii, maqaa, maqaa dhalootaa fi maqaa abbaa, fi URL fakkaattii kee fudhanna. ID, imeelii fi maqaa mul'atu kuufanna; URL fakkaattii immoo kuufamaa hin fudhannu. Yeroo Telegramtiin galattu ID fi maqaa mul'atu kee (maqaa Telegram keessaa ta'ee darbuu danda'u) fudhanna. ID tawwaa, zaayita, ykn jecha icciitii kee hin fudhannu; hin kuufannus.",
           "Odoo bilbilaa. Yeroo bilbiliin galattu lakkoofsa bilbilaa kee unka iddoo biyyaa (E.164) keessatti, hash koodii yeroo tokkoo fi yeroo mirkaneessaa kuufanna. Darbii SMS ummata keessa yeroo ammaa hin hojjetu: koodii uumuu fi kuufuu dandeessa garuu darbii isaa geessisuuf darbii SMS kallattii hin jiru; kanaaf galii bilbilaa ummata keessa yeroo ammaa hin hojjetu.",
           "Hojii kuufame, beeksannaa fi himannaa. Hojii kuufattu, beeksannaa hojii uumtu (maqaa, jeessii, gosa hojii, dandeettii, iddoo, unka hojii, yeroo fi afaan), hash kaallii dhiisuu, galcha darbii beeksannaa fi himannaa keessa kaa'uu kuufanna. Himannaan warra qacaraaf darbii maqaa darbii qabuu danda'a.",
@@ -606,6 +608,7 @@ const om: LegalContent = {
         heading: "5. Beeksannaa",
         paragraphs: [
           "JobEthiopia yeroo ammaa Google AdSense ykn gargaarsa beeksannaa biroo hin kallattii'e; kaallii beeksannaa yeroo ammaa hin fayyadamnu.",
+          "Xiinxalli kallattii jalqabaa yeroo dhiyeessii beeksannaa (monetization) darbii keessa jiru, beeksannaa safaruu dhuunfaadhaaf ad_impression fi ad_click jedhaman, ID bakka koodii keessatti ibsamtee waliin, galuu danda'a. Kun kophaa isaa beeksannaa dhuugaa taasisee, kaallii beeksannaa biroo ykn AdSense hin ka'u.",
           "Yeroo darbii Google AdSense ykn beeksannaa biroo dabaluu dandeessa. Yeroo beeksannaan darbii keessa jiru Google fi darbii beeksannaa biroo kaallii ykn teeknooloojii waliin beeksannaa darbii fi dhuugaa taasisaaf fayyadamuu danda'u; akka IP fi zaayita keetti fudhachuu danda'u. Beeksannaa darbii keessa jiruuf, siyaasa kanaa duraan hiruu fi haaromsina.",
           "Beeksannaa dhuugaa taasisee dhiisuu (opt-out) ilaalchisee gargaarsa armaan gadiitiin baruu dandeessa. Kaalliiwwan kunneen yeroo darbii kallattii kenname; yeroo ammaa kaalliin beeksannaa hin kaa'amuu kanaaf yeroo ammaa wantaa hin jijjiiran.",
         ],
@@ -624,7 +627,7 @@ const om: LegalContent = {
         paragraphs: [
           "Odoo dhuugaa kee akka sii ibsinuu, odoo dogoggoraa akka sir'essinuu ykn odoo keetti jiru akka haqannuu gaafattu dandeessa. Itti dabaluun, imeelii beeksannaa keetti jiruun ykn herregaa keessaa beeksannaa hojii dhiisuu, kaallii yeroo jiru bulchuu, fi meeshaalee saayitii kaa'uu fi haquu ykn dhiisuu dandeessa.",
           "Darbii dhiisuu (withdraw) haala isaa qofa jijjiira; galcha darbii fi CV kee sirna keessaa hin haqu.",
-          "Gaaffii darbisuuf ${LEGAL_OPERATOR.name} ${LEGAL_OPERATOR.email} dhaan qunnami. Duraan maqaa kee mirkaneessuu nutti barbaachisuu danda'a; seerri akaakuu jiru immoo wantaa haquu ykn jijjiiruu dandeenyu daangessuu ykn tursuu danda'a.",
+          `Gaaffii darbisuuf ${LEGAL_OPERATOR.name} ${LEGAL_OPERATOR.email} dhaan qunnami. Duraan maqaa kee mirkaneessuu nutti barbaachisuu danda'a; seerri akaakuu jiru immoo wantaa haquu ykn jijjiiruu dandeenyu daangessuu ykn tursuu danda'a.`,
         ],
         links: [emailLink(LEGAL_OPERATOR.email)],
       },
@@ -766,7 +769,7 @@ const om: LegalContent = {
       {
         heading: "4. Xiinxala kallattii jalqabaa kaallii hordoffii ala",
         paragraphs: [
-          "Xiinxalli keenya ofii keenya server keessatti galama. Zaayita hayyama qabu fi karaa fuulaa fayyadama; kaallii hin kaa'u, ID beeksannaa hin dubbisu, IP, user-agent, imeelii fi ID dhuugaa hin funaannattu. Zaayitni guyyaa 365 turu. Xiinxalli kun beeksannaaaf hin fayyadamu.",
+          "Xiinxalli keenya ofii keenya server keessatti galama. Zaayita hayyama qabu fi karaa fuulaa fayyadama; kaallii hin kaa'u, ID beeksannaa hin dubbisu, IP, user-agent, imeelii fi ID dhuugaa hin funaannattu. Zaayitni guyyaa 365 turu. Xiinxalli kallattii jalqabaa yeroo dhiyeessii beeksannaa (monetization) darbii keessa jiru, beeksannaa safaruu dhuunfaadhaaf ad_impression fi ad_click jedhaman, ID bakka koodii keessatti ibsamtee waliin, galuu danda'a. Kun kophaa isaa beeksannaa dhuugaa taasisee, kaallii beeksannaa biroo ykn AdSense hin ka'u.",
         ],
       },
       {
