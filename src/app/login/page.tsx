@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { LocalizedLink } from "@/components/i18n/localized-link";
 import LoginForm from "./login-form";
 import { TelegramOption } from "@/components/auth/telegram-option";
 import { GoogleOption } from "@/components/auth/google-option";
@@ -59,19 +59,19 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
           <div className="mt-6 border-t border-border-subtle pt-6 text-center">
             <p className="text-sm text-muted">
               New to JobEthiopia?{" "}
-              <Link
+              <LocalizedLink
                 href="/register"
                 className="font-semibold text-primary hover:text-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
                 Create an account
-              </Link>
+              </LocalizedLink>
             </p>
-            <Link
+            <LocalizedLink
               href="/"
               className="mt-3 inline-block text-sm text-muted underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >
               Back to JobEthiopia
-            </Link>
+            </LocalizedLink>
             <AuthLegalLinks labels={t.legalNav} />
           </div>
         </Card>

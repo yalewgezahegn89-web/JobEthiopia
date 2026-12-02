@@ -24,6 +24,36 @@ export const en = {
     previous: "Previous",
     next: "Next",
   },
+  seo: {
+    jobs: {
+      title: "Jobs",
+      description: "Browse verified job openings across Ethiopia.",
+    },
+    organizations: {
+      title: "Organizations",
+      description: "Browse organizations hiring across Ethiopia.",
+    },
+    categories: {
+      title: "Categories",
+      description: "Browse job categories across Ethiopia.",
+    },
+    professions: {
+      title: "Professions",
+      description: "Browse professions across Ethiopia.",
+    },
+    locations: {
+      title: "Locations",
+      description: "Browse job locations across Ethiopia.",
+    },
+    careers: {
+      title: "Career Resources",
+      description: "Career advice and resources for Ethiopian job seekers.",
+    },
+    contact: {
+      title: "Contact",
+      description: "Contact JobEthiopia by email.",
+    },
+  },
   nav: {
     home: "Home",
     jobs: "Jobs",

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { LocalizedLink } from "@/components/i18n/localized-link";
 import RegisterForm from "./register-form";
 import { TelegramOption } from "@/components/auth/telegram-option";
 import { GoogleOption } from "@/components/auth/google-option";
@@ -24,18 +24,18 @@ export default async function RegisterPage() {
       footer={
         <>
           <div className="flex flex-col items-center gap-3">
-            <Link
+            <LocalizedLink
               href="/login"
               className="text-sm font-medium text-primary hover:text-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >
               Already have an account? Sign in
-            </Link>
-            <Link
+            </LocalizedLink>
+            <LocalizedLink
               href="/"
               className="text-sm text-muted underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >
               Back to JobEthiopia
-            </Link>
+            </LocalizedLink>
             <AuthLegalLinks labels={t.legalNav} />
           </div>
         </>

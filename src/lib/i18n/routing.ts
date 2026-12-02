@@ -36,6 +36,11 @@ export function localizePath(
   return `/${targetLocale}${cleaned}`;
 }
 
+/**
+ * Locale-independent URL spaces. Internal application pages are localized;
+ * APIs, Next internals, static files and explicit well-known metadata files
+ * keep their canonical unprefixed paths.
+ */
 const LOCALE_INDEPENDENT_PREFIXES: readonly string[] = [
   "/api",
   "/_next",
@@ -57,6 +62,8 @@ function splitHref(href: string): { pathname: string; suffix: string } {
 export function isLocaleIndependentHref(href: string): boolean {
   const { pathname } = splitHref(href);
 
+  // External, protocol-relative, scheme-based and relative hrefs are never
+  // rewritten (mailto:, tel:, https://, //cdn..., ?page=2, #section, ...).
   if (!pathname.startsWith("/") || pathname.startsWith("//")) return true;
 
   if (
@@ -67,9 +74,15 @@ export function isLocaleIndependentHref(href: string): boolean {
     return true;
   }
 
+  // Static files such as /images/logo.png are not localized pages.
   return /\.[a-z0-9]+$/i.test(pathname);
 }
 
+/**
+ * Localizes a destination href while preserving its query string/hash and
+ * leaving locale-independent destinations untouched. This is the href-level
+ * counterpart of localizePath(); both share the same prefix rules.
+ */
 export function localizeHref(href: string, locale: Locale): string {
   if (isLocaleIndependentHref(href)) return href;
 
@@ -77,6 +90,7 @@ export function localizeHref(href: string, locale: Locale): string {
   return `${localizePath(pathname, locale)}${suffix}`;
 }
 
+/** Active-link comparison that works on both canonical and prefixed paths. */
 export function isActivePath(currentPathname: string, href: string): boolean {
   const current = stripLocalePrefix(splitHref(currentPathname).pathname);
   const target = stripLocalePrefix(splitHref(href).pathname);
