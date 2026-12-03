@@ -235,11 +235,14 @@ export const en = {
     benefits: "Benefits",
     applyOnEmployerSite: "Apply on employer site",
     externalApplyHint: "Opens an external application page in a new tab.",
+    emailEmployer: "Email employer",
+    emailApplyHint: "Opens your email app. If it does not open, use Gmail below.",
+    openGmail: "Open Gmail instead",
     closedNotice:
       "This job has closed and is no longer accepting applications.",
     howToApply: "How to apply",
     howToApplyBody:
-      "This role is managed through an external application. Use the apply button to continue on the hiring organization's page.",
+      "Follow the application instructions below and use the application button above.",
     trustSectionTitle: "About this application",
     verifiedListing: "This listing has been verified.",
     applyBefore: (date: string) => `Apply before ${date}.`,
