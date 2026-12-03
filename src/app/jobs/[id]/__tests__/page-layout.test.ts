@@ -302,6 +302,96 @@ describe("JobPage layout", () => {
     expect(html).toContain("How to apply");
   });
 
+  it("uses a mailto CTA without forcing a blank browser tab and provides a Gmail fallback", async () => {
+    mocks.mockFetchJobById.mockResolvedValue(
+      makeJob({
+        title: "IT Officer",
+        applicationUrl: "mailto:jobs@example.com",
+        description:
+          "About the role.\n\nHow to Apply:\nSend your CV to jobs@example.com or backup@example.org.",
+      }),
+    );
+    mocks.mockGetCurrentUser.mockResolvedValue(null);
+
+    const html = await renderJob();
+    expect(html).toContain("Email employer");
+    expect(html).toContain(
+      'href="mailto:jobs@example.com,backup@example.org?subject=Application+for+IT+Officer"',
+    );
+    expect(html).not.toContain(
+      'href="mailto:jobs@example.com,backup@example.org?subject=Application+for+IT+Officer" target="_blank"',
+    );
+    expect(html).toContain('href="https://mail.google.com/mail/?view=cm&amp;fs=1&amp;to=jobs%40example.com%2Cbackup%40example.org&amp;su=Application+for+IT+Officer"');
+    expect(html).toContain('href="mailto:jobs@example.com?subject=Application+for+IT+Officer"');
+    expect(html).toContain('href="mailto:backup@example.org?subject=Application+for+IT+Officer"');
+  });
+
+  it("detects an email in How to Apply even when applicationUrl is missing", async () => {
+    mocks.mockFetchJobById.mockResolvedValue(
+      makeJob({
+        applicationUrl: null,
+        description: "Role summary.\n\nHow to Apply:\nEmail your CV to hiring@example.org.",
+      }),
+    );
+    mocks.mockGetCurrentUser.mockResolvedValue(CANDIDATE);
+
+    const html = await renderJob();
+    expect(html).toContain("Email employer");
+expect(html).toContain('href="mailto:hiring@example.org?subject=Application+for+Senior+Accountant"');
+    expect(html).not.toContain("data-apply-job");
+  });
+
+  it("renders real application instructions with clickable emails and website URLs", async () => {
+    mocks.mockFetchJobById.mockResolvedValue(
+      makeJob({
+        applicationUrl: "https://careers.example.org/apply",
+        description:
+          "Role summary.\n\nHow to Apply:\nEmail jobs@example.org or submit online at https://careers.example.org/apply.",
+      }),
+    );
+    mocks.mockGetCurrentUser.mockResolvedValue(null);
+
+    const html = await renderJob();
+    expect(html).toContain('href="https://careers.example.org/apply"');
+    expect(html).toContain('href="mailto:jobs@example.org?subject=Application+for+Senior+Accountant"');
+    expect(html).toContain("Email ");
+    expect(html).toContain("jobs@example.org");
+    expect(html).toContain("or submit online at");
+    expect(html).not.toContain("This role is managed through an external application.");
+  });
+
+  it("discovers a website from How to Apply when applicationUrl is empty", async () => {
+    mocks.mockFetchJobById.mockResolvedValue(
+      makeJob({
+        applicationUrl: null,
+        description: "Role summary.\n\nHow to Apply:\nSubmit your application at https://careers.example.org/jobs.",
+      }),
+    );
+    mocks.mockGetCurrentUser.mockResolvedValue(null);
+
+    const html = await renderJob();
+    expect(html).toContain("Apply on employer site");
+    expect(html).toContain('href="https://careers.example.org/jobs"');
+    expect(html).toContain("Submit your application at");
+  });
+
+  it("does not keep active email application links on expired jobs", async () => {
+    mocks.mockFetchJobById.mockResolvedValue(
+      makeJob({
+        applicationUrl: "mailto:jobs@example.org",
+        description: "Role summary.\n\nHow to Apply:\nEmail jobs@example.org.",
+        status: "EXPIRED",
+        deadline: "2020-01-01T00:00:00.000Z",
+      }),
+    );
+    mocks.mockGetCurrentUser.mockResolvedValue(null);
+
+    const html = await renderJob();
+    expect(html).not.toContain('href="mailto:jobs@example.org');
+    expect(html).not.toContain("Email employer");
+    expect(html).not.toContain("Open Gmail instead");
+  });
+
   it("includes a JobPosting JSON-LD script when all required data is available", async () => {
     const html = await renderJob();
     expect(html).toContain('type="application/ld+json"');

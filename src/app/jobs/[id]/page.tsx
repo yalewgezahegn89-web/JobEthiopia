@@ -108,6 +108,176 @@ function experienceText(
   return `Up to ${max} years`;
 }
 
+type ApplicationAction =
+  | { kind: "email"; href: string; gmailHref: string }
+  | { kind: "website"; href: string };
+
+const EMAIL_PATTERN = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
+const LINK_PATTERN =
+  /(https?:\/\/[^\s<>"']+|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})/gi;
+const SINGLE_EMAIL_PATTERN = /^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$/i;
+
+function extractEmails(value: string | null | undefined): string[] {
+  if (!value) return [];
+  return [...new Set(value.match(EMAIL_PATTERN) ?? [])];
+}
+
+function extractHowToApply(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const match = value.match(
+    /(?:^|\n)\s*How\s+to\s+Apply\s*:\s*([\s\S]*)/i,
+  );
+  return match?.[1]?.trim() || null;
+}
+
+function buildMailtoHref(emails: string[], subject: string): string {
+  const mailto = new URL(`mailto:${emails.join(",")}`);
+  mailto.searchParams.set("subject", subject);
+  return mailto.toString();
+}
+
+function createEmailAction(
+  emails: string[],
+  title: string,
+): ApplicationAction | null {
+  const uniqueEmails = [
+    ...new Set(emails.map((email) => email.trim()).filter(Boolean)),
+  ];
+  if (uniqueEmails.length === 0) return null;
+
+  const subject = `Application for ${title}`;
+  const gmail = new URL("https://mail.google.com/mail/");
+  gmail.searchParams.set("view", "cm");
+  gmail.searchParams.set("fs", "1");
+  gmail.searchParams.set("to", uniqueEmails.join(","));
+  gmail.searchParams.set("su", subject);
+
+  return {
+    kind: "email",
+    href: buildMailtoHref(uniqueEmails, subject),
+    gmailHref: gmail.toString(),
+  };
+}
+
+function resolveApplicationAction(
+  applicationUrl: string | null,
+  title: string,
+  description: string | null,
+): ApplicationAction | null {
+  const instructions = extractHowToApply(description);
+
+  if (applicationUrl) {
+    try {
+      const parsed = new URL(applicationUrl);
+      if (parsed.protocol === "mailto:") {
+        const parsedAddressText = decodeURIComponent(parsed.pathname);
+        const emails = [
+          ...extractEmails(parsedAddressText),
+          ...extractEmails(instructions),
+        ];
+        const action = createEmailAction(emails, title);
+        if (action) return action;
+      }
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        return { kind: "website", href: parsed.toString() };
+      }
+    } catch {
+      // Ignore malformed or unsupported application targets and inspect the
+      // human-readable application instructions below instead.
+    }
+  }
+
+  const emails = [
+    ...extractEmails(applicationUrl),
+    ...extractEmails(instructions),
+  ];
+  const emailAction = createEmailAction(emails, title);
+  if (emailAction) return emailAction;
+
+  const website = instructions?.match(/https?:\/\/[^\s<>"']+/i)?.[0];
+  if (website) {
+    try {
+      const parsed = new URL(website.replace(/[),.;!?]+$/, ""));
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        return { kind: "website", href: parsed.toString() };
+      }
+    } catch {
+      // No safe website URL was supplied.
+    }
+  }
+
+  return null;
+}
+
+function TextWithLinks({
+  value,
+  className,
+  linksEnabled = true,
+  emailSubject,
+}: {
+  value: string;
+  className: string;
+  linksEnabled?: boolean;
+  emailSubject?: string;
+}) {
+  if (!linksEnabled) {
+    return <p className={className}>{value}</p>;
+  }
+
+  const parts: React.ReactNode[] = [];
+  let cursor = 0;
+  let match: RegExpExecArray | null;
+  const pattern = new RegExp(LINK_PATTERN.source, "gi");
+
+  while ((match = pattern.exec(value)) !== null) {
+    const rawToken = match[0];
+    const token = rawToken.replace(/[),.;!?]+$/, "");
+    if (!token) continue;
+    const tokenStart = match.index;
+    const tokenEnd = tokenStart + token.length;
+
+    if (tokenStart > cursor) {
+      parts.push(value.slice(cursor, tokenStart));
+    }
+
+    const isEmail = SINGLE_EMAIL_PATTERN.test(token);
+    if (isEmail) {
+      parts.push(
+        <a
+          key={`email-${tokenStart}`}
+          href={emailSubject ? buildMailtoHref([token], emailSubject) : `mailto:${token}`}
+          className="break-all font-medium text-primary underline underline-offset-2 hover:text-primary-hover"
+        >
+          {token}
+        </a>,
+      );
+    } else {
+      parts.push(
+        <a
+          key={`url-${tokenStart}`}
+          href={token}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="break-all font-medium text-primary underline underline-offset-2 hover:text-primary-hover"
+        >
+          {token}
+        </a>,
+      );
+    }
+
+    if (tokenEnd < tokenStart + rawToken.length) {
+      parts.push(rawToken.slice(token.length));
+    }
+    cursor = tokenStart + rawToken.length;
+  }
+
+  if (cursor < value.length) {
+    parts.push(value.slice(cursor));
+  }
+
+  return <p className={className}>{parts}</p>;
+}
+
 function orgInitials(name: string | null | undefined): string | null {
   if (!name) {
     return null;
@@ -168,7 +338,11 @@ export default async function JobPage({
   const freshness = freshnessLabel(job.postedAt, undefined, t.jobs);
   const verifiedFreshness = freshnessLabel(job.lastVerifiedAt, undefined, t.jobs);
   const closing = closingState(job.deadline, job.status);
-  const isExternal = Boolean(job.applicationUrl);
+  const applicationAction = resolveApplicationAction(
+    job.applicationUrl,
+    job.title,
+    job.description,
+  );
 
   let currentUser: Awaited<ReturnType<typeof getCurrentUser>> = null;
   try {
@@ -180,9 +354,9 @@ export default async function JobPage({
   const showInternalApply =
     currentUser?.role === "CANDIDATE" &&
     closing !== "EXPIRED" &&
-    job.applicationUrl === null;
+    applicationAction === null;
 
-  const showExternalApply = isExternal && closing !== "EXPIRED";
+  const showExternalApply = applicationAction !== null && closing !== "EXPIRED";
 
   const canSaveJob =
     currentUser?.role === "CANDIDATE" && job.status === "PUBLISHED";
@@ -253,8 +427,17 @@ export default async function JobPage({
         <div className="mt-6 grid gap-8 lg:grid-cols-[1fr_320px]">
           <div className="min-w-0">
             <main className="space-y-8">
-              <ContentSections job={job} t={t} />
-              <SourceSection job={job} t={t} closing={closing} />
+              <ContentSections
+                job={job}
+                t={t}
+                linksEnabled={closing !== "EXPIRED"}
+              />
+              <SourceSection
+                job={job}
+                t={t}
+                closing={closing}
+                applicationAction={applicationAction}
+              />
             </main>
           </div>
 
@@ -279,20 +462,37 @@ export default async function JobPage({
                   </div>
                 )}
 
-                {showExternalApply && (
-                  <div className="mt-4">
+                {showExternalApply && applicationAction && (
+                  <div className="mt-4 space-y-2">
                     <a
-                      href={job.applicationUrl!}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                      href={applicationAction.href}
+                      {...(applicationAction.kind === "website"
+                        ? { target: "_blank", rel: "noopener noreferrer" }
+                        : {})}
                       className="focus-visible:outline-2 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-6 py-3 text-base font-semibold text-white shadow-sm transition-all duration-200 hover:bg-primary-hover hover:shadow-md focus-visible:outline-offset-2 focus-visible:outline-primary"
                     >
-                      {t.jobs.applyOnEmployerSite}
-                      <ExternalIcon className="h-4 w-4" />
+                      {applicationAction.kind === "email"
+                        ? t.jobs.emailEmployer
+                        : t.jobs.applyOnEmployerSite}
+                      {applicationAction.kind === "website" && (
+                        <ExternalIcon className="h-4 w-4" />
+                      )}
                     </a>
-                    <p className="mt-2 text-xs text-muted">
-                      {t.jobs.externalApplyHint}
-                    </p>
+                    {applicationAction.kind === "email" ? (
+                      <>
+                        <p className="text-xs text-muted">{t.jobs.emailApplyHint}</p>
+                        <a
+                          href={applicationAction.gmailHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex text-sm font-medium text-primary underline underline-offset-2 hover:text-primary-hover"
+                        >
+                          {t.jobs.openGmail}
+                        </a>
+                      </>
+                    ) : (
+                      <p className="text-xs text-muted">{t.jobs.externalApplyHint}</p>
+                    )}
                   </div>
                 )}
 
@@ -628,51 +828,74 @@ function DeadlineNote({
   );
 }
 
-function ContentSections({ job, t }: { job: PublicJobDetail; t: Messages }) {
+function ContentSections({
+  job,
+  t,
+  linksEnabled,
+}: {
+  job: PublicJobDetail;
+  t: Messages;
+  linksEnabled: boolean;
+}) {
   return (
     <>
       {job.description && (
         <section>
           <SectionHeading>{t.jobs.aboutRole}</SectionHeading>
-          <p className="mt-3 whitespace-pre-line text-base leading-relaxed text-foreground">
-            {sentenceCase(job.description)}
-          </p>
+          <TextWithLinks
+            value={sentenceCase(job.description) ?? ""}
+            className="mt-3 whitespace-pre-line text-base leading-relaxed text-foreground"
+            linksEnabled={linksEnabled}
+            emailSubject={`Application for ${job.title}`}
+          />
         </section>
       )}
 
       {job.responsibilities && (
         <section>
           <SectionHeading>{t.jobs.responsibilities}</SectionHeading>
-          <p className="mt-3 whitespace-pre-line text-base leading-relaxed text-foreground">
-            {sentenceCase(job.responsibilities)}
-          </p>
+          <TextWithLinks
+            value={sentenceCase(job.responsibilities) ?? ""}
+            className="mt-3 whitespace-pre-line text-base leading-relaxed text-foreground"
+            linksEnabled={linksEnabled}
+            emailSubject={`Application for ${job.title}`}
+          />
         </section>
       )}
 
       {job.requirements && (
         <section>
           <SectionHeading>{t.jobs.requirements}</SectionHeading>
-          <p className="mt-3 whitespace-pre-line text-base leading-relaxed text-foreground">
-            {sentenceCase(job.requirements)}
-          </p>
+          <TextWithLinks
+            value={sentenceCase(job.requirements) ?? ""}
+            className="mt-3 whitespace-pre-line text-base leading-relaxed text-foreground"
+            linksEnabled={linksEnabled}
+            emailSubject={`Application for ${job.title}`}
+          />
         </section>
       )}
 
       {job.educationRequirements && (
         <section>
           <SectionHeading>{t.jobs.qualifications}</SectionHeading>
-          <p className="mt-3 whitespace-pre-line text-base leading-relaxed text-foreground">
-            {sentenceCase(job.educationRequirements)}
-          </p>
+          <TextWithLinks
+            value={sentenceCase(job.educationRequirements) ?? ""}
+            className="mt-3 whitespace-pre-line text-base leading-relaxed text-foreground"
+            linksEnabled={linksEnabled}
+            emailSubject={`Application for ${job.title}`}
+          />
         </section>
       )}
 
       {job.benefits && (
         <section>
           <SectionHeading>{t.jobs.benefits}</SectionHeading>
-          <p className="mt-3 whitespace-pre-line text-base leading-relaxed text-foreground">
-            {sentenceCase(job.benefits)}
-          </p>
+          <TextWithLinks
+            value={sentenceCase(job.benefits) ?? ""}
+            className="mt-3 whitespace-pre-line text-base leading-relaxed text-foreground"
+            linksEnabled={linksEnabled}
+            emailSubject={`Application for ${job.title}`}
+          />
         </section>
       )}
     </>
@@ -691,13 +914,16 @@ function SourceSection({
   job,
   t,
   closing,
+  applicationAction,
 }: {
   job: PublicJobDetail;
   t: Messages;
   closing: "OPEN" | "CLOSING" | "EXPIRED" | null;
+  applicationAction: ApplicationAction | null;
 }) {
   const verified = job.verificationStatus === "VERIFIED";
-  if (job.applicationUrl) {
+  const instructions = extractHowToApply(job.description);
+  if (applicationAction || instructions) {
     return (
       <section
         aria-label={t.jobs.howToApply}
@@ -706,9 +932,46 @@ function SourceSection({
         <h2 className="text-base font-semibold tracking-tight">
           {t.jobs.howToApply}
         </h2>
-        <p className="mt-2 text-sm leading-6 text-muted">
-          {t.jobs.howToApplyBody}
-        </p>
+        {instructions ? (
+          <TextWithLinks
+            value={instructions}
+            className="mt-2 whitespace-pre-line text-sm leading-6 text-foreground"
+            linksEnabled={closing !== "EXPIRED"}
+            emailSubject={`Application for ${job.title}`}
+          />
+        ) : (
+          <p className="mt-2 text-sm leading-6 text-muted">
+            {t.jobs.howToApplyBody}
+          </p>
+        )}
+        {closing !== "EXPIRED" && applicationAction?.kind === "email" && (
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+            <a
+              href={applicationAction.href}
+              className="font-semibold text-primary underline underline-offset-2 hover:text-primary-hover"
+            >
+              {t.jobs.emailEmployer}
+            </a>
+            <a
+              href={applicationAction.gmailHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-primary underline underline-offset-2 hover:text-primary-hover"
+            >
+              {t.jobs.openGmail}
+            </a>
+          </div>
+        )}
+        {closing !== "EXPIRED" && applicationAction?.kind === "website" && (
+          <a
+            href={applicationAction.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-3 inline-flex font-semibold text-primary underline underline-offset-2 hover:text-primary-hover"
+          >
+            {t.jobs.applyOnEmployerSite}
+          </a>
+        )}
       </section>
     );
   }
