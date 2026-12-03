@@ -1,5 +1,6 @@
 import { and, asc, eq, inArray, lte } from "drizzle-orm";
 import { db } from "@/db";
+import { categories } from "@/db/schema/categories";
 import { jobs } from "@/db/schema/jobs";
 import { locations } from "@/db/schema/locations";
 import { organizations } from "@/db/schema/organizations";
@@ -7,10 +8,11 @@ import { telegramPublications } from "@/db/schema/telegramPublications";
 import { writeAuditLog } from "@/lib/auth/audit";
 import { logWarn } from "@/lib/observability/logger";
 import { getTelegramBotConfig } from "./config";
-import { sendTelegramMessage } from "./client";
+import { sendTelegramPhoto } from "./client";
 import {
   buildTelegramPublicationText,
   renderTelegramMessage,
+  telegramBannerUrl,
 } from "./templates";
 import type { TelegramBotConfig } from "./config";
 
@@ -65,6 +67,11 @@ interface PublicationJob {
     | "NOT_STATED";
   organizationName: string | null;
   locationName: string | null;
+  categoryName: string | null;
+  experienceMin: number | null;
+  experienceMax: number | null;
+  educationRequirements: string | null;
+  requirements: string | null;
 }
 
 async function claimDuePublications(
@@ -195,10 +202,16 @@ async function loadPublicationJob(
       applicantEligibility: jobs.applicantEligibility,
       organizationName: organizations.name,
       locationName: locations.name,
+      categoryName: categories.name,
+      experienceMin: jobs.experienceMin,
+      experienceMax: jobs.experienceMax,
+      educationRequirements: jobs.educationRequirements,
+      requirements: jobs.requirements,
     })
     .from(jobs)
     .leftJoin(organizations, eq(jobs.organizationId, organizations.id))
     .leftJoin(locations, eq(jobs.locationId, locations.id))
+    .leftJoin(categories, eq(jobs.categoryId, categories.id))
     .where(eq(jobs.id, jobId))
     .limit(1);
 
@@ -270,10 +283,19 @@ async function deliver(
     employmentType: job.employmentType,
     deadline: job.deadline,
     applicantEligibility: job.applicantEligibility,
+    categoryName: job.categoryName,
+    experienceMin: job.experienceMin,
+    experienceMax: job.experienceMax,
+    educationRequirements: job.educationRequirements,
+    requirements: job.requirements,
   });
-  const message = renderTelegramMessage(sourceText);
+  const caption = renderTelegramMessage(sourceText);
 
-  const result = await sendTelegramMessage(config, message);
+  const result = await sendTelegramPhoto(config, {
+    photoUrl: telegramBannerUrl(),
+    caption,
+    inlineKeyboard: [[{ text: "APPLY NOW", url: sourceText.url }]],
+  });
   const attempts = publication.attempts + 1;
 
   if (result.ok) {
