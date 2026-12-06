@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, lte } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, lte, or } from "drizzle-orm";
 import { db } from "@/db";
 import { categories } from "@/db/schema/categories";
 import { jobs } from "@/db/schema/jobs";
@@ -91,7 +91,10 @@ async function claimDuePublications(
       .where(
         and(
           inArray(telegramPublications.state, ["QUEUED", "RETRY"]),
-          lte(telegramPublications.nextRetryAt, now),
+          or(
+            isNull(telegramPublications.nextRetryAt),
+            lte(telegramPublications.nextRetryAt, now),
+          ),
         ),
       )
       .orderBy(

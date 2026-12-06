@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { PgDialect } from "drizzle-orm/pg-core";
 
 const mocks = vi.hoisted(() => ({
   mockTransaction: vi.fn(),
@@ -163,7 +164,7 @@ function setupDelivery({
   });
   mocks.mockDbUpdate.mockReturnValue({ set: deliverySetFn });
 
-  return { claimUpdates, deliveryUpdates, deliverySetFn };
+  return { claimUpdates, deliveryUpdates, deliverySetFn, whereSelectFn };
 }
 
 beforeEach(() => {
@@ -269,6 +270,22 @@ describe("processTelegramOutbox stale recovery", () => {
   });
 });
 
+describe("processTelegramOutbox claiming", () => {
+  it("includes queued rows when nextRetryAt is NULL", async () => {
+    mocks.mockGetConfig.mockReturnValue({ ok: true, config: CONFIG });
+    const { whereSelectFn } = setupDelivery({ claimed: [] });
+
+    await processTelegramOutbox(1);
+
+    // First WHERE handles stale SENDING rows; second handles due publications.
+    const claimPredicate = whereSelectFn.mock.calls[1]?.[0];
+    expect(claimPredicate).toBeDefined();
+
+    const compiled = new PgDialect().sqlToQuery(claimPredicate);
+    expect(compiled.sql).toMatch(/"next_retry_at"\s+is null/i);
+    expect(compiled.sql).toMatch(/"next_retry_at"\s*<=/i);
+  });
+});
 describe("processTelegramOutbox delivery", () => {
   it("delivers the branded photo with an APPLY NOW vacancy button", async () => {
     mocks.mockGetConfig.mockReturnValue({ ok: true, config: CONFIG });
