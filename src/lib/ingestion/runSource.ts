@@ -1,11 +1,10 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { sources } from "@/db/schema/sources";
 import { ingestJobs } from "@/lib/ingestion/batch";
 import { autoPublishIngestedJob } from "@/lib/ingestion/autoPublish";
 import {
   getAdapterForSourceRecord,
-  SWEEP_SOURCE_TYPES,
   type SourceAdapter,
 } from "@/lib/sources/adapters";
 import {
@@ -21,8 +20,11 @@ import {
   flagFacebookReviewItems,
   reconcileFacebookObserved,
 } from "@/lib/ingestion/facebookSync";
-
-const MAX_SOURCES_PER_RUN = 100;
+import {
+  getSelectionLimit,
+  isSourceDueAt,
+  selectEligibleDueSources,
+} from "@/lib/ingestion/selection";
 
 export type SourceRunStatus = "SUCCEEDED" | "FAILED" | "SKIPPED";
 
@@ -388,13 +390,46 @@ export async function runSourceIngestion(
 }
 
 /**
+ * Explicit runtime marker for the bounded Worker sweep. Operators supply
+ * `INGESTION_RUNTIME=cloudflare` as a plain environment variable/binding on the
+ * deployed Worker; `node` is accepted for clarity and everything else is
+ * ignored. This is the reliable path when `global_navigator` is disabled or a
+ * compatibility date predates its default enablement.
+ */
+export const INGESTION_RUNTIME_ENV = "INGESTION_RUNTIME";
+
+export function detectRuntimeName(): "cloudflare" | "node" {
+  try {
+    const marker =
+      typeof process !== "undefined"
+        ? process.env?.[INGESTION_RUNTIME_ENV]?.trim().toLowerCase()
+        : undefined;
+    if (marker === "cloudflare") return "cloudflare";
+    if (marker === "node") return "node";
+  } catch {
+    // ignore unavailable environment bindings
+  }
+
+  try {
+    const nav = (globalThis as unknown as { navigator?: { userAgent?: string } })
+      .navigator;
+    if (nav?.userAgent === "Cloudflare-Workers") return "cloudflare";
+  } catch {
+    // ignore missing global navigator
+  }
+
+  return "node";
+}
+
+/**
  * Runs automated ingestion for all sources currently due for a check.
  *
- * Bounded to {@link MAX_SOURCES_PER_RUN} sources per execution and processed
- * sequentially. Mirrors the maintenance source-health semantics:
- * - sources not yet due are skipped silently,
- * - due sources without a baseUrl are counted as skipped,
- * - one failing source does not stop the remaining sources.
+ * Selection is delegated to {@link selectEligibleDueSources}, which applies
+ * SQL eligibility (active + due + supported source type/host rules) before
+ * LIMIT. The limit is runtime-aware (Cloudflare: 2, Node: 100).
+ *
+ * Sources are processed sequentially. One failing source does not stop the
+ * remaining sources.
  *
  * @returns Deterministic summary of the source ingestion run
  */
@@ -407,31 +442,23 @@ export async function runSourcesIngestion(): Promise<SourcesIngestionResult> {
     ...zeroAggregates(),
   };
 
-  const sweepTypes = isFacebookIngestionEnabled()
-    ? SWEEP_SOURCE_TYPES
-    : SWEEP_SOURCE_TYPES.filter((type) => type !== "FACEBOOK");
+  const now = new Date();
+  const limit = getSelectionLimit(detectRuntimeName());
+  const candidates = await selectEligibleDueSources({ limit, now });
 
-  const activeSources = await db
-    .select({
-      id: sources.id,
-      baseUrl: sources.baseUrl,
-      lastSuccessfulCheck: sources.lastSuccessfulCheck,
-      checkFrequencyMinutes: sources.checkFrequencyMinutes,
-    })
-    .from(sources)
-    .where(
-      and(
-        eq(sources.isActive, true),
-        inArray(sources.sourceType, sweepTypes),
-      ),
-    )
-    .orderBy(asc(sources.lastSuccessfulCheck), sql`consecutive_failures DESC`)
-    .limit(MAX_SOURCES_PER_RUN);
-
-  for (const source of activeSources) {
+  for (const source of candidates) {
     let isDue = false;
     try {
-      isDue = (await isSourceDueForCheck(source.id)) === true;
+      // Both checks use the same captured timestamp that was bound into the
+      // SQL due predicate, so app/db clock differences cannot make them disagree.
+      isDue = isSourceDueAt(source, now);
+      // Preserve the existing health-read behavior as a safety check.
+      if (isDue) {
+        const dueFromHealth = await isSourceDueForCheck(source.id, now);
+        if (dueFromHealth === false) {
+          isDue = false;
+        }
+      }
     } catch {
       result.failed += 1;
       continue;

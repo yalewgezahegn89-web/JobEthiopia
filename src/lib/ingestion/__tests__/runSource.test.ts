@@ -2,7 +2,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   mockFindFirst: vi.fn(),
-  activeSources: [] as Array<Record<string, unknown>>,
   mockIngestJobs: vi.fn(),
   mockRecordSuccess: vi.fn(),
   mockRecordFailed: vi.fn(),
@@ -10,6 +9,9 @@ const mocks = vi.hoisted(() => ({
   mockGetAdapter: vi.fn(),
   mockAutoPublish: vi.fn(),
   mockAutoDeactivate: vi.fn(),
+  mockSelectEligibleDueSources: vi.fn(),
+  mockGetSelectionLimit: vi.fn(),
+  mockIsSourceDueAt: vi.fn(),
 }));
 
 vi.mock("@/db", () => ({
@@ -19,15 +21,6 @@ vi.mock("@/db", () => ({
         findFirst: (...args: unknown[]) => mocks.mockFindFirst(...args),
       },
     },
-    select: () => ({
-      from: () => ({
-        where: () => ({
-          orderBy: () => ({
-            limit: () => Promise.resolve(mocks.activeSources),
-          }),
-        }),
-      }),
-    }),
   },
 }));
 
@@ -49,12 +42,21 @@ vi.mock("@/lib/sources/adapters", () => ({
   getAdapterForSourceRecord: (...args: unknown[]) =>
     mocks.mockGetAdapter(...args),
   SUPPORTED_ADAPTER_SOURCE_TYPES: ["API", "FEED"],
-  SWEEP_SOURCE_TYPES: ["API", "FEED", "WEBSITE"],
+  SWEEP_SOURCE_TYPES: ["API", "FEED", "WEBSITE", "FACEBOOK"],
 }));
 
 vi.mock("@/lib/ingestion/autoPublish", () => ({
   autoPublishIngestedJob: (...args: unknown[]) =>
     mocks.mockAutoPublish(...args),
+}));
+
+vi.mock("@/lib/ingestion/selection", () => ({
+  selectEligibleDueSources: (...args: unknown[]) =>
+    mocks.mockSelectEligibleDueSources(...args),
+  getSelectionLimit: (...args: unknown[]) => mocks.mockGetSelectionLimit(...args),
+  isSourceDueAt: (...args: unknown[]) => mocks.mockIsSourceDueAt(...args),
+  DEFAULT_CLOUDFLARE_SELECTION_LIMIT: 2,
+  DEFAULT_NODE_SELECTION_LIMIT: 100,
 }));
 
 import {
@@ -84,7 +86,9 @@ function successAdapter(jobs: unknown[] = []) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.activeSources = [];
+  mocks.mockSelectEligibleDueSources.mockResolvedValue([]);
+  mocks.mockGetSelectionLimit.mockReturnValue(100);
+  mocks.mockIsSourceDueAt.mockReturnValue(true);
   mocks.mockFindFirst.mockResolvedValue(sourceRow());
   mocks.mockIsDue.mockResolvedValue(true);
   mocks.mockGetAdapter.mockReturnValue(successAdapter());
@@ -96,6 +100,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 describe("runSourceIngestion", () => {
@@ -318,7 +323,7 @@ describe("runSourceIngestion", () => {
 
 describe("runSourcesIngestion", () => {
   it("returns zeros when no active sources exist", async () => {
-    mocks.activeSources = [];
+    mocks.mockSelectEligibleDueSources.mockResolvedValue([]);
     const result = await runSourcesIngestion();
     expect(result).toEqual({
       checked: 0,
@@ -335,14 +340,14 @@ describe("runSourcesIngestion", () => {
   });
 
   it("silently skips sources that are not due", async () => {
-    mocks.activeSources = [
+    mocks.mockSelectEligibleDueSources.mockResolvedValue([
       {
         id: SOURCE_ID,
         baseUrl: "https://feed.example.com/jobs.json",
         lastSuccessfulCheck: new Date(),
         checkFrequencyMinutes: 60,
       },
-    ];
+    ]);
     mocks.mockIsDue.mockResolvedValue(false);
     const result = await runSourcesIngestion();
     expect(result).toEqual({
@@ -360,14 +365,14 @@ describe("runSourcesIngestion", () => {
   });
 
   it("counts due sources without a baseUrl as skipped", async () => {
-    mocks.activeSources = [
+    mocks.mockSelectEligibleDueSources.mockResolvedValue([
       {
         id: SOURCE_ID,
         baseUrl: null,
         lastSuccessfulCheck: null,
         checkFrequencyMinutes: 60,
       },
-    ];
+    ]);
     const result = await runSourcesIngestion();
     expect(result).toEqual({
       checked: 0,
@@ -384,9 +389,9 @@ describe("runSourcesIngestion", () => {
   });
 
   it("runs due sources and counts the outcomes", async () => {
-    mocks.activeSources = [
+    mocks.mockSelectEligibleDueSources.mockResolvedValue([
       { id: SOURCE_ID, baseUrl: "https://feed.example.com/jobs.json" },
-    ];
+    ]);
     const result = await runSourcesIngestion();
     expect(result.checked).toBe(1);
     expect(result.succeeded).toBe(1);
@@ -394,11 +399,82 @@ describe("runSourcesIngestion", () => {
     expect(result.skipped).toBe(0);
   });
 
+  it("detects Cloudflare from the Worker navigator user agent", async () => {
+    vi.stubGlobal("navigator", { userAgent: "Cloudflare-Workers" });
+    mocks.mockGetSelectionLimit.mockReturnValue(2);
+    mocks.mockSelectEligibleDueSources.mockResolvedValue([]);
+
+    await runSourcesIngestion();
+
+    expect(mocks.mockGetSelectionLimit).toHaveBeenCalledWith("cloudflare");
+    expect(mocks.mockSelectEligibleDueSources).toHaveBeenCalledWith(
+      expect.objectContaining({ limit: 2, now: expect.any(Date) }),
+    );
+  });
+
+  it("falls back to Node when navigator is missing", async () => {
+    vi.stubGlobal("navigator", undefined);
+    mocks.mockGetSelectionLimit.mockReturnValue(100);
+    mocks.mockSelectEligibleDueSources.mockResolvedValue([]);
+
+    await runSourcesIngestion();
+
+    expect(mocks.mockGetSelectionLimit).toHaveBeenCalledWith("node");
+  });
+
+  it("falls back to Node when no runtime marker or Worker signal exists", async () => {
+    vi.stubGlobal("navigator", undefined);
+    vi.stubEnv("INGESTION_RUNTIME", "");
+    mocks.mockGetSelectionLimit.mockReturnValue(100);
+    mocks.mockSelectEligibleDueSources.mockResolvedValue([
+      { id: SOURCE_ID, baseUrl: "https://feed.example.com/jobs.json" },
+    ]);
+
+    await runSourcesIngestion();
+
+    expect(mocks.mockGetSelectionLimit).toHaveBeenCalledWith("node");
+    const options = mocks.mockSelectEligibleDueSources.mock.calls[0][0] as {
+      limit: number;
+      now: Date;
+    };
+    expect(options.limit).toBe(100);
+    expect(mocks.mockIsSourceDueAt).toHaveBeenCalledWith(
+      expect.objectContaining({ id: SOURCE_ID }),
+      options.now,
+    );
+    expect(mocks.mockIsDue).toHaveBeenCalledWith(SOURCE_ID, options.now);
+  });
+
+  it("uses the explicit Cloudflare runtime marker when navigator is missing", async () => {
+    vi.stubGlobal("navigator", undefined);
+    vi.stubEnv("INGESTION_RUNTIME", "cloudflare");
+    mocks.mockGetSelectionLimit.mockReturnValue(2);
+    mocks.mockSelectEligibleDueSources.mockResolvedValue([]);
+
+    await runSourcesIngestion();
+
+    expect(mocks.mockGetSelectionLimit).toHaveBeenCalledWith("cloudflare");
+    expect(mocks.mockSelectEligibleDueSources).toHaveBeenCalledWith(
+      expect.objectContaining({ limit: 2, now: expect.any(Date) }),
+    );
+  });
+
+  it("lets an explicit Node marker override a Worker navigator signal", async () => {
+    vi.stubGlobal("navigator", { userAgent: "Cloudflare-Workers" });
+    vi.stubEnv("INGESTION_RUNTIME", "node");
+    mocks.mockGetSelectionLimit.mockReturnValue(100);
+    mocks.mockSelectEligibleDueSources.mockResolvedValue([]);
+
+    await runSourcesIngestion();
+
+    expect(mocks.mockGetSelectionLimit).toHaveBeenCalledWith("node");
+  });
+
   it("isolates a failing source without stopping the others", async () => {
-    mocks.activeSources = [
+    mocks.mockSelectEligibleDueSources.mockResolvedValue([
       { id: "failing-source", baseUrl: "https://a.example.com/jobs.json" },
       { id: "ok-source", baseUrl: "https://b.example.com/jobs.json" },
-    ];
+    ]);
     mocks.mockGetAdapter.mockImplementation(() => {
       const adapter = successAdapter();
       adapter.fetchJobs.mockImplementation((sid: string) =>

@@ -123,11 +123,15 @@ export async function recordFailedCheck(
  * - Returns null if the source does not exist
  *
  * @param sourceId - The ID of the source to check
+ * @param at - Timestamp to compare against; defaults to the current app time.
+ *   Callers doing a multi-step sweep should pass one captured timestamp so the
+ *   decision matches the SQL due predicate exactly.
  * @returns true if due, false if not due, null if source not found
  * @throws Database errors propagate to the caller
  */
 export async function isSourceDueForCheck(
   sourceId: string,
+  at: Date = new Date(),
 ): Promise<boolean | null> {
   const source = await db.query.sources.findFirst({
     where: eq(sources.id, sourceId),
@@ -145,7 +149,7 @@ export async function isSourceDueForCheck(
   // No frequency configured — always due
   if (source.checkFrequencyMinutes === null) return true;
 
-  const elapsedMs = Date.now() - source.lastSuccessfulCheck.getTime();
+  const elapsedMs = at.getTime() - source.lastSuccessfulCheck.getTime();
   const frequencyMs = source.checkFrequencyMinutes * 60 * 1000;
 
   return elapsedMs >= frequencyMs;

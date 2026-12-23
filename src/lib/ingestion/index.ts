@@ -8,3 +8,14 @@ export type {
   BatchIngestionItemResult,
   BatchIngestionResult,
 } from "./batch";
+
+export {
+  selectEligibleDueSources,
+  isApprovedAutomatedAirlineWebsiteUrl,
+  isUsableAbsoluteHttpUrl,
+  isSourceDueAt,
+  getSelectionLimit,
+  DEFAULT_CLOUDFLARE_SELECTION_LIMIT,
+  DEFAULT_NODE_SELECTION_LIMIT,
+} from "./selection";
+export type { SelectionCandidate, SelectionSourceType } from "./selection";

@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 const mockRunSourceIngestion = vi.fn();
 const mockRunSourcesIngestion = vi.fn();
 const mockWriteAuditLog = vi.fn();
+const mockRecordIngestionRun = vi.fn();
 
 vi.mock("@/lib/ingestion/runSource", () => ({
   runSourceIngestion: (...args: unknown[]) => mockRunSourceIngestion(...args),
@@ -11,6 +12,10 @@ vi.mock("@/lib/ingestion/runSource", () => ({
 
 vi.mock("@/lib/auth/audit", () => ({
   writeAuditLog: (...args: unknown[]) => mockWriteAuditLog(...args),
+}));
+
+vi.mock("@/lib/observability/metrics", () => ({
+  recordIngestionRun: (...args: unknown[]) => mockRecordIngestionRun(...args),
 }));
 
 import { POST } from "../route";
@@ -57,6 +62,7 @@ beforeEach(() => {
   });
   mockRunSourceIngestion.mockResolvedValue(runSourceResult());
   mockWriteAuditLog.mockResolvedValue(undefined);
+  mockRecordIngestionRun.mockImplementation(() => undefined);
 });
 
 afterEach(() => {
@@ -141,6 +147,48 @@ describe("POST /api/internal/ingestion/run", () => {
       const response = await POST(makeRequest(MAINTENANCE_KEY));
       expect(response.status).toBe(200);
     });
+
+    it("writes the completion audit before recording metrics", async () => {
+      await POST(makeRequest(MAINTENANCE_KEY));
+      expect(mockWriteAuditLog.mock.invocationCallOrder[0]).toBeLessThan(
+        mockRecordIngestionRun.mock.invocationCallOrder[0],
+      );
+    });
+
+    it("metric failure after completion keeps a 200 and a single success audit", async () => {
+      mockRecordIngestionRun.mockImplementationOnce(() => {
+        throw new Error("metrics down");
+      });
+
+      const response = await POST(makeRequest(MAINTENANCE_KEY));
+
+      expect(response.status).toBe(200);
+      expect(mockWriteAuditLog).toHaveBeenCalledTimes(1);
+      const audit = mockWriteAuditLog.mock.calls[0][0] as {
+        metadata: Record<string, unknown>;
+      };
+      expect(audit.metadata.scope).toBe("due");
+      expect(audit.metadata.status).toBeUndefined();
+      expect(JSON.stringify(audit)).not.toContain("metrics down");
+    });
+
+    it("audit or metric failure after completion never adds a contradictory FAILED audit", async () => {
+      mockWriteAuditLog.mockRejectedValueOnce(new Error("audit down"));
+      mockRecordIngestionRun.mockImplementationOnce(() => {
+        throw new Error("metrics down");
+      });
+
+      const response = await POST(makeRequest(MAINTENANCE_KEY));
+
+      expect(response.status).toBe(200);
+      expect(mockWriteAuditLog).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(mockWriteAuditLog.mock.calls)).not.toContain(
+        "audit down",
+      );
+      expect(JSON.stringify(mockWriteAuditLog.mock.calls)).not.toContain(
+        "metrics down",
+      );
+    });
   });
 
   describe("single-source run", () => {
@@ -154,6 +202,40 @@ describe("POST /api/internal/ingestion/run", () => {
       const body = await response.json();
       expect(body.item.sourceId).toBe(SOURCE_ID);
       expect(body.item.status).toBe("SUCCEEDED");
+    });
+
+    it("writes one source-scoped audit and keeps the item response", async () => {
+      const response = await POST(
+        makeRequest(MAINTENANCE_KEY, `?sourceId=${SOURCE_ID}`),
+      );
+      const body = await response.json();
+
+      expect(response.status).toBe(200);
+      expect(body).toEqual({ item: runSourceResult() });
+      expect(mockWriteAuditLog).toHaveBeenCalledTimes(1);
+      expect(mockWriteAuditLog).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: "INGESTION_RUN",
+          metadata: expect.objectContaining({
+            scope: "source",
+            sourceId: SOURCE_ID,
+            status: "SUCCEEDED",
+          }),
+        }),
+      );
+    });
+
+    it("metric failure after a single-source run keeps a 200 and one audit", async () => {
+      mockRecordIngestionRun.mockImplementationOnce(() => {
+        throw new Error("metrics down");
+      });
+
+      const response = await POST(
+        makeRequest(MAINTENANCE_KEY, `?sourceId=${SOURCE_ID}`),
+      );
+
+      expect(response.status).toBe(200);
+      expect(mockWriteAuditLog).toHaveBeenCalledTimes(1);
     });
 
     it("returns 400 for an invalid sourceId", async () => {
@@ -178,9 +260,33 @@ describe("POST /api/internal/ingestion/run", () => {
       expect(JSON.stringify(body)).not.toContain("DB connection refused");
     });
 
-    it("failed runs do not write an audit event", async () => {
+    it("failed due runs write only a FAILED audit without error details", async () => {
       mockRunSourcesIngestion.mockRejectedValue(new Error("boom"));
-      await POST(makeRequest(MAINTENANCE_KEY));
+
+      const response = await POST(makeRequest(MAINTENANCE_KEY));
+
+      expect(response.status).toBe(500);
+      expect(mockWriteAuditLog).toHaveBeenCalledTimes(1);
+      const audit = mockWriteAuditLog.mock.calls[0][0] as {
+        metadata: Record<string, unknown>;
+      };
+      expect(audit).toMatchObject({
+        action: "INGESTION_RUN",
+        targetType: "ingestion",
+        targetId: "run",
+      });
+      expect(audit.metadata).toMatchObject({
+        scope: "due",
+        status: "FAILED",
+      });
+      expect(JSON.stringify(audit)).not.toContain("boom");
+    });
+
+    it("failed single-source runs do not write an audit event", async () => {
+      mockRunSourceIngestion.mockRejectedValue(new Error("single boom"));
+
+      await POST(makeRequest(MAINTENANCE_KEY, `?sourceId=${SOURCE_ID}`));
+
       expect(mockWriteAuditLog).not.toHaveBeenCalled();
     });
 

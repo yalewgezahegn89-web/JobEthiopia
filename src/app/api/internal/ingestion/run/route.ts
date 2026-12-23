@@ -67,6 +67,7 @@ async function __wrapped_POST(request: Request) {
 
   const start = performance.now();
   const requestId = await getRequestId();
+  let dueRunCompleted = false;
   logInfo("ingestion_run_started", {
     requestId,
     route: "/api/internal/ingestion/run",
@@ -78,8 +79,8 @@ async function __wrapped_POST(request: Request) {
     if (sourceIdParsed) {
       const item = await runSourceIngestion(sourceIdParsed.data.id);
       const durationMs = Math.round(performance.now() - start);
-      recordSingleSourceRun(item, durationMs);
 
+      // Attempt success/completed audit immediately after completion, before metrics.
       try {
         await writeAuditLog({
           action: "INGESTION_RUN",
@@ -105,6 +106,12 @@ async function __wrapped_POST(request: Request) {
         // Best-effort audit: a logging failure must not fail the run.
       }
 
+      try {
+        recordSingleSourceRun(item, durationMs);
+      } catch {
+        // Best-effort metric: must not fail a completed run.
+      }
+
       logInfo("ingestion_run_completed", {
         requestId,
         route: "/api/internal/ingestion/run",
@@ -120,29 +127,10 @@ async function __wrapped_POST(request: Request) {
     }
 
     const result = await runSourcesIngestion();
+    dueRunCompleted = true;
     const durationMs = Math.round(performance.now() - start);
 
-    recordIngestionRun({
-      at: Date.now(),
-      status:
-        result.failed === 0
-          ? "SUCCEEDED"
-          : result.succeeded > 0
-            ? "PARTIAL"
-            : "FAILED",
-      durationMs,
-      sourcesAttempted: result.checked,
-      sourcesSucceeded: result.succeeded,
-      sourcesFailed: result.failed,
-      sourcesSkipped: result.skipped,
-      jobsReceived: result.jobsReceived,
-      jobsCreated: result.jobsCreated,
-      jobsUpdated: result.jobsUpdated,
-      duplicates: result.duplicates,
-      failedRecords: result.failedRecords,
-      autoDeactivatedSources: result.autoDeactivatedSources,
-    });
-
+    // Attempt success audit immediately after completion, before metrics.
     try {
       await writeAuditLog({
         action: "INGESTION_RUN",
@@ -165,6 +153,31 @@ async function __wrapped_POST(request: Request) {
       });
     } catch {
       // Best-effort audit: a logging failure must not fail the run.
+    }
+
+    try {
+      recordIngestionRun({
+        at: Date.now(),
+        status:
+          result.failed === 0
+            ? "SUCCEEDED"
+            : result.succeeded > 0
+              ? "PARTIAL"
+              : "FAILED",
+        durationMs,
+        sourcesAttempted: result.checked,
+        sourcesSucceeded: result.succeeded,
+        sourcesFailed: result.failed,
+        sourcesSkipped: result.skipped,
+        jobsReceived: result.jobsReceived,
+        jobsCreated: result.jobsCreated,
+        jobsUpdated: result.jobsUpdated,
+        duplicates: result.duplicates,
+        failedRecords: result.failedRecords,
+        autoDeactivatedSources: result.autoDeactivatedSources,
+      });
+    } catch {
+      // Best-effort metric: must not fail a completed run.
     }
 
     logInfo("ingestion_run_completed", {
@@ -194,22 +207,48 @@ async function __wrapped_POST(request: Request) {
     });
   } catch (error: unknown) {
     const durationMs = Math.round(performance.now() - start);
-    // Metric only — a failed run deliberately writes NO audit event.
-    recordIngestionRun({
-      at: Date.now(),
-      status: "FAILED",
-      durationMs,
-      sourcesAttempted: 0,
-      sourcesSucceeded: 0,
-      sourcesFailed: 0,
-      sourcesSkipped: 0,
-      jobsReceived: 0,
-      jobsCreated: 0,
-      jobsUpdated: 0,
-      duplicates: 0,
-      failedRecords: 0,
-      autoDeactivatedSources: 0,
-    });
+
+    // Due-run failure before completion: record a failed audit (best-effort).
+    // Single-source failures stay audit-free, and a completed due run never
+    // receives a contradictory FAILED event if later audit/metric work fails.
+    // Never expose raw exception messages in audit metadata.
+    if (!sourceIdParsed && !dueRunCompleted) {
+      try {
+        await writeAuditLog({
+          action: "INGESTION_RUN",
+          targetType: "ingestion",
+          targetId: "run",
+          metadata: {
+            scope: "due",
+            status: "FAILED",
+            durationMs,
+          },
+        });
+      } catch {
+        // Best-effort audit.
+      }
+    }
+
+    // Metric only: a failed run deliberately writes NO contradictory success audit.
+    try {
+      recordIngestionRun({
+        at: Date.now(),
+        status: "FAILED",
+        durationMs,
+        sourcesAttempted: 0,
+        sourcesSucceeded: 0,
+        sourcesFailed: 0,
+        sourcesSkipped: 0,
+        jobsReceived: 0,
+        jobsCreated: 0,
+        jobsUpdated: 0,
+        duplicates: 0,
+        failedRecords: 0,
+        autoDeactivatedSources: 0,
+      });
+    } catch {
+      // Best-effort metric.
+    }
     reportError("ingestion_run_failed", error, {
       requestId,
       route: "/api/internal/ingestion/run",
