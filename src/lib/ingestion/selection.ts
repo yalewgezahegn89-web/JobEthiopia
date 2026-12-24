@@ -9,7 +9,7 @@
   sql,
   type SQL,
 } from "drizzle-orm";
-import { db } from "@/db";
+import { getDb } from "@/db/runtime";
 import { sources } from "@/db/schema/sources";
 import {
   getAutomatedAirlineProviders,
@@ -318,6 +318,7 @@ export async function selectEligibleDueSources(
   options: SelectEligibleDueSourcesOptions,
 ): Promise<SelectionCandidate[]> {
   const now = options.now ?? new Date();
+  const db = await getDb();
   const rows = await db
     .select({
       id: sources.id,

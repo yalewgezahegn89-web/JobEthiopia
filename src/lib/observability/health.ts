@@ -15,7 +15,7 @@
  * without a metrics backend. No connection details are ever exposed.
  */
 import { sql } from "drizzle-orm";
-import { db } from "@/db";
+import { getDb } from "@/db/runtime";
 import { recordDbProbe } from "./dbMetrics";
 
 export const READINESS_TIMEOUT_MS = 3_000;
@@ -38,6 +38,7 @@ export async function checkDatabaseReadinessDetailed(
   const start = performance.now();
   let ready = false;
   try {
+    const db = await getDb();
     await Promise.race([
       db.execute(sql`SELECT 1`),
       new Promise<never>((_, reject) => {

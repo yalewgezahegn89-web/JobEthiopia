@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { db } from "@/db";
+import { getDb } from "@/db/runtime";
 import { sources } from "@/db/schema/sources";
 import { ingestJobs } from "@/lib/ingestion/batch";
 import { autoPublishIngestedJob } from "@/lib/ingestion/autoPublish";
@@ -210,6 +210,7 @@ export async function runSourceIngestion(
   sourceId: string,
 ): Promise<SourceRunResult> {
   const start = performance.now();
+  const db = await getDb();
 
   const source = await db.query.sources.findFirst({
     where: eq(sources.id, sourceId),

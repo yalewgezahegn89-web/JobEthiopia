@@ -16,19 +16,23 @@ type AnyMock = Mock;
 const mocks = vi.hoisted(() => ({
   rows: [] as Array<Record<string, unknown>>,
   getAdapterForSourceRecord: vi.fn(),
+  getDb: vi.fn(),
 }));
 
-vi.mock("@/db", () => {
+vi.mock("@/db/runtime", () => {
   const limit = vi.fn(async () => mocks.rows);
   const orderBy = vi.fn(() => ({ limit }));
   const where = vi.fn(() => ({ orderBy }));
   const from = vi.fn(() => ({ where }));
   const select = vi.fn(() => ({ from }));
+  const db = {
+    select,
+    __mocks: { select, from, where, orderBy, limit },
+  };
+  mocks.getDb.mockResolvedValue(db);
   return {
-    db: {
-      select,
-      __mocks: { select, from, where, orderBy, limit },
-    },
+    getDb: (...args: unknown[]) => mocks.getDb(...args),
+    __db: db,
   };
 });
 
@@ -52,7 +56,7 @@ import {
   selectEligibleDueSources,
   URL_WHITESPACE_SQL_PATTERN,
 } from "../selection";
-import { db } from "@/db";
+import { getDb } from "@/db/runtime";
 
 interface DbMockMap {
   select: AnyMock;
@@ -62,7 +66,9 @@ interface DbMockMap {
   limit: AnyMock;
 }
 
-const dbMocks = (db as unknown as { __mocks: DbMockMap }).__mocks;
+const dbMocks = (
+  (await getDb()) as unknown as { __mocks: DbMockMap }
+).__mocks;
 const dialect = new PgDialect();
 
 function sqlToString(node: unknown): { sql: string; params: unknown[] } {
@@ -325,7 +331,18 @@ describe("selectEligibleDueSources", () => {
     vi.clearAllMocks();
     mocks.rows = [];
     mocks.getAdapterForSourceRecord.mockReturnValue({ fetchJobs: vi.fn() });
+    // getDb is configured once by the runtime mock factory; clearAllMocks only
+    // wipes call history, so re-assert the resolved DB for isolation.
+    const db = { select: dbMocks.select, __mocks: dbMocks };
+    mocks.getDb.mockResolvedValue(db);
     delete process.env.ENABLE_FACEBOOK_INGESTION;
+  });
+
+  it("uses the async database runtime (no synchronous db facade)", async () => {
+    await selectEligibleDueSources({ limit: 2 });
+
+    expect(mocks.getDb).toHaveBeenCalledTimes(1);
+    expect(dbMocks.select).toHaveBeenCalledTimes(1);
   });
 
   afterEach(() => {

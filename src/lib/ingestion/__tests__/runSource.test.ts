@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   mockFindFirst: vi.fn(),
+  mockGetDb: vi.fn(),
   mockIngestJobs: vi.fn(),
   mockRecordSuccess: vi.fn(),
   mockRecordFailed: vi.fn(),
@@ -14,14 +15,8 @@ const mocks = vi.hoisted(() => ({
   mockIsSourceDueAt: vi.fn(),
 }));
 
-vi.mock("@/db", () => ({
-  db: {
-    query: {
-      sources: {
-        findFirst: (...args: unknown[]) => mocks.mockFindFirst(...args),
-      },
-    },
-  },
+vi.mock("@/db/runtime", () => ({
+  getDb: (...args: unknown[]) => mocks.mockGetDb(...args),
 }));
 
 vi.mock("@/lib/ingestion/batch", () => ({
@@ -86,6 +81,13 @@ function successAdapter(jobs: unknown[] = []) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.mockGetDb.mockResolvedValue({
+    query: {
+      sources: {
+        findFirst: (...args: unknown[]) => mocks.mockFindFirst(...args),
+      },
+    },
+  });
   mocks.mockSelectEligibleDueSources.mockResolvedValue([]);
   mocks.mockGetSelectionLimit.mockReturnValue(100);
   mocks.mockIsSourceDueAt.mockReturnValue(true);
@@ -104,6 +106,14 @@ afterEach(() => {
 });
 
 describe("runSourceIngestion", () => {
+  it("uses the async database runtime (no synchronous db facade)", async () => {
+    const result = await runSourceIngestion(SOURCE_ID);
+
+    expect(mocks.mockGetDb).toHaveBeenCalledTimes(1);
+    expect(mocks.mockFindFirst).toHaveBeenCalledTimes(1);
+    expect(result.status).toBe("SUCCEEDED");
+  });
+
   it("returns FAILED when the source does not exist", async () => {
     mocks.mockFindFirst.mockResolvedValue(undefined);
     const result = await runSourceIngestion(SOURCE_ID);
