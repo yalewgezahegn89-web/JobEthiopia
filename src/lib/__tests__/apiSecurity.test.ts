@@ -38,6 +38,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/db", () => ({ db: mocks.mockDb }));
+vi.mock("@/db/runtime", () => ({ getDb: async () => mocks.mockDb }));
 
 vi.mock("@/lib/auth/apiKey", () => ({
   checkApiKey: (...args: unknown[]) => mocks.mockCheckApiKey(...args),
@@ -361,6 +362,7 @@ describe("Audit logging on mutations", () => {
         action: "JOB_CREATED",
         targetType: "job",
       }),
+      mocks.mockDb,
     );
   });
 

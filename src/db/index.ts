@@ -1,7 +1,10 @@
-import { drizzle } from "drizzle-orm/node-postgres";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool, type PoolConfig } from "pg";
 import * as schema from "./schema";
 import { registerPoolStatsProvider } from "@/lib/observability/dbMetrics";
+import { isCloudflareRuntime } from "./runtime";
+
+export type RuntimeDatabase = NodePgDatabase<typeof schema>;
 
 /**
  * Conservative PostgreSQL pool configuration for a small Next.js / serverless
@@ -54,29 +57,74 @@ function toPositiveInt(raw: string | undefined, fallback: number): number {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 
-const poolConfig = getPoolConfig();
-const pool = new Pool(poolConfig);
-
-export const db = drizzle(pool, { schema });
+let nodeDatabase: RuntimeDatabase | undefined;
 
 /**
- * Publishes live pool counters to the observability layer (Phase 16 Batch 2).
+ * Lazily creates the Node.js singleton pool on first database use.
  *
- * Only numeric counters and the configured limits are shared — never the
- * connection string, host, database name or credentials. Failures are
- * swallowed so instrumentation can never break database access.
+ * Deferring pool creation until an actual query keeps module import free of
+ * sockets/timers and ensures `DATABASE_URL` is read at request time rather than
+ * at module evaluation.
  */
-registerPoolStatsProvider(() => {
-  try {
-    return {
-      max: poolConfig.max ?? 0,
-      total: pool.totalCount,
-      idle: pool.idleCount,
-      waiting: pool.waitingCount,
-      connectTimeoutMs: poolConfig.connectionTimeoutMillis ?? 0,
-      idleTimeoutMs: poolConfig.idleTimeoutMillis ?? 0,
-    };
-  } catch {
-    return null;
+export function getNodeDb(): RuntimeDatabase {
+  if (nodeDatabase) return nodeDatabase;
+
+  const poolConfig = getPoolConfig();
+  const pool = new Pool(poolConfig);
+
+  /**
+   * Publishes live pool counters to the observability layer (Phase 16 Batch 2).
+   *
+   * Only numeric counters and the configured limits are shared — never the
+   * connection string, host, database name or credentials. Failures are
+   * swallowed so instrumentation can never break database access.
+   */
+  registerPoolStatsProvider(() => {
+    try {
+      return {
+        max: poolConfig.max ?? 0,
+        total: pool.totalCount,
+        idle: pool.idleCount,
+        waiting: pool.waitingCount,
+        connectTimeoutMs: poolConfig.connectionTimeoutMillis ?? 0,
+        idleTimeoutMs: poolConfig.idleTimeoutMillis ?? 0,
+      };
+    } catch {
+      return null;
+    }
+  });
+
+  nodeDatabase = drizzle(pool, { schema });
+  return nodeDatabase;
+}
+
+function assertNodeDbAccess(): void {
+  if (isCloudflareRuntime()) {
+    throw new Error(
+      'Cloudflare runtime requires await getDb() from "@/db/runtime"; the synchronous "db" export is Node.js-only.',
+    );
   }
+  const runtime = process.env.DATABASE_RUNTIME;
+  if (runtime !== undefined && runtime !== "node") {
+    throw new Error(
+      'DATABASE_RUNTIME must be explicitly set to "node" or "cloudflare".',
+    );
+  }
+}
+
+/**
+ * Backwards-compatible database facade for the Node.js runtime.
+ *
+ * Cloudflare context access is asynchronous, so a synchronous `db` facade
+ * cannot safely resolve a request-specific Hyperdrive binding. In Cloudflare
+ * mode this proxy fails closed with an actionable error instead of falling back
+ * to `DATABASE_URL`; call sites on the Worker path must use `await getDb()`.
+ */
+export const db: RuntimeDatabase = new Proxy({} as RuntimeDatabase, {
+  get(_target, property) {
+    assertNodeDbAccess();
+    const instance = getNodeDb();
+    const value = Reflect.get(instance, property, instance);
+    return typeof value === "function" ? value.bind(instance) : value;
+  },
 });

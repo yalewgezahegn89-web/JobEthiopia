@@ -1,5 +1,5 @@
 import { and, eq, ilike, inArray, sql, type SQL } from "drizzle-orm";
-import { db } from "@/db";
+import { getDb } from "@/db/runtime";
 import { jobs } from "@/db/schema/jobs";
 import { organizations } from "@/db/schema/organizations";
 import { categories } from "@/db/schema/categories";
@@ -49,6 +49,7 @@ export async function listPublicJobs(
   } = query;
   const offset = (page - 1) * limit;
   const keyword = q?.trim();
+  const db = await getDb();
 
   let organizationNameIds: string[] = [];
   if (keyword) {
@@ -61,14 +62,14 @@ export async function listPublicJobs(
   }
 
   const tier: SearchTier = keyword
-    ? (await isPgTrgmAvailable())
+    ? (await isPgTrgmAvailable(db))
       ? "trgm"
       : "substring"
     : "substring";
 
   const now = new Date();
   const conditions: (SQL | undefined)[] =
-    await buildPublicJobEligibilityConditions(now);
+    await buildPublicJobEligibilityConditions(now, db);
   if (employmentType) {
     conditions.push(eq(jobs.employmentType, employmentType as never));
   }

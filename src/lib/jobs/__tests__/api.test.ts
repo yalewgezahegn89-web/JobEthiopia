@@ -99,6 +99,11 @@ vi.mock("../../../db", () => {
   };
 });
 
+vi.mock("@/db/runtime", async () => {
+  const { db } = await import("../../../db");
+  return { getDb: async () => db };
+});
+
 vi.mock("../../../db/schema/jobs", () => ({
   jobs: {
     id: "jobs.id",

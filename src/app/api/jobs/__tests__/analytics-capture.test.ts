@@ -55,6 +55,11 @@ vi.mock("@/db", () => ({
   },
 }));
 
+vi.mock("@/db/runtime", async () => {
+  const { db } = await import("@/db");
+  return { getDb: async () => db };
+});
+
 import { GET } from "../route";
 import { GET as GET_BY_ID } from "../[id]/route";
 

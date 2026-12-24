@@ -1,4 +1,4 @@
-import { db } from "@/db";
+import { getDb, type RuntimeDatabase } from "@/db/runtime";
 import { auditLog } from "@/db/schema/auditLog";
 import { getApiKeyFingerprint } from "@/lib/auth/apiKey";
 import { getRequestId } from "@/lib/observability/requestId";
@@ -52,6 +52,7 @@ export function sanitizeMetadata(
  */
 export async function writeAuditLog(
   params: WriteAuditLogParams,
+  database?: RuntimeDatabase,
 ): Promise<void> {
   const metadataInput = params.metadata ?? {};
 
@@ -74,6 +75,7 @@ export async function writeAuditLog(
       : sanitizeMetadata(enriched);
 
   try {
+    const db = database ?? (await getDb());
     await db.insert(auditLog).values({
       actorUserId: params.actorUserId ?? null,
       action: params.action,

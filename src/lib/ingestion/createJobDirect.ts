@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { db } from "../../db";
+import { getDb, type RuntimeDatabase } from "@/db/runtime";
 import { jobs } from "../../db/schema/jobs";
 import { jobSources } from "../../db/schema/jobSources";
 import { sources } from "../../db/schema/sources";
@@ -92,7 +92,9 @@ export interface CreateJobDirectResult {
 export async function createJobDirect(
   input: CreateJobDirectInput,
   serverContext: CreateJobDirectServerContext,
+  database?: RuntimeDatabase,
 ): Promise<CreateJobDirectResult> {
+  const db = database ?? (await getDb());
   return db.transaction(async (tx) => {
     const sourceRow = await tx
       .select({ id: sources.id })

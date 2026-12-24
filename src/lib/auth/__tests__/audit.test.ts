@@ -7,11 +7,11 @@ const mocks = vi.hoisted(() => ({
 
 const capturedValues: Record<string, unknown>[] = [];
 
-vi.mock("@/db", () => {
+vi.mock("@/db/runtime", () => {
   return {
-    db: {
+    getDb: async () => ({
       insert: mocks.mockInsert,
-    },
+    }),
   };
 });
 

@@ -9,7 +9,7 @@
  * keys are allowlisted, metadata values are coerced to safe primitive types,
  * and `locale` is restricted to the supported site locales (en|am|om).
  */
-import { db } from "@/db";
+import { getDb } from "@/db/runtime";
 import { analyticsEvents } from "@/db/schema/analyticsEvents";
 import { logWarn, logError } from "@/lib/observability/logger";
 import { toLocale, type Locale } from "@/lib/i18n/locale";
@@ -187,6 +187,7 @@ export async function trackDiscoveryEvent(
   const metadata = sanitizeMetadata(eventName, input.metadata);
 
   try {
+    const db = await getDb();
     await db.insert(analyticsEvents).values({
       event: eventName,
       jobId,

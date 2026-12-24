@@ -3,7 +3,7 @@
  *
  * Two sources feed this module:
  *  1. the readiness probe in `observability/health.ts` (timing + outcome);
- *  2. a pool-statistics provider registered by `@/db` at module load.
+ *  2. a pool-statistics provider registered by `@/db` when the Node pool is created.
  *
  * The provider indirection is deliberate: `@/db` is heavily mocked in tests,
  * and importing the pool directly from here would break every mock. When no

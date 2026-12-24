@@ -14,7 +14,7 @@
  * rules so the public list endpoint and the job-alert matcher cannot drift.
  */
 import { eq, inArray, sql, type SQL } from "drizzle-orm";
-import { db } from "@/db";
+import { getDb, type RuntimeDatabase } from "@/db/runtime";
 import { organizations } from "@/db/schema/organizations";
 import { jobs } from "@/db/schema/jobs";
 import { DEFAULT_STALE_MAX_AGE_DAYS } from "./public";
@@ -28,7 +28,9 @@ import { DEFAULT_STALE_MAX_AGE_DAYS } from "./public";
  */
 export async function buildPublicJobEligibilityConditions(
   now?: Date,
+  client?: RuntimeDatabase,
 ): Promise<(SQL | undefined)[]> {
+  const db = client ?? (await getDb());
   const reference = now ?? new Date();
   const staleCutoff = new Date(
     reference.getTime() - DEFAULT_STALE_MAX_AGE_DAYS * 24 * 60 * 60 * 1000,

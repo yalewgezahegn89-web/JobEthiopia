@@ -4,10 +4,10 @@ const mocks = vi.hoisted(() => ({
   mockDbTransaction: vi.fn(),
 }));
 
-vi.mock("../../../db", () => ({
-  db: {
+vi.mock("@/db/runtime", () => ({
+  getDb: async () => ({
     transaction: (...args: unknown[]) => mocks.mockDbTransaction(...args),
-  },
+  }),
 }));
 
 import { createJobDirect } from "../createJobDirect";

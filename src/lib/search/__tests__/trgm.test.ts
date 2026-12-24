@@ -2,8 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const mockExecute = vi.fn();
 
-vi.mock("@/db", () => ({
-  db: { execute: (...args: unknown[]) => mockExecute(...args) },
+vi.mock("@/db/runtime", () => ({
+  getDb: async () => ({ execute: (...args: unknown[]) => mockExecute(...args) }),
 }));
 
 import {

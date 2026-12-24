@@ -8,7 +8,7 @@
  * before the extension has been deployed).
  */
 import { sql } from "drizzle-orm";
-import { db } from "@/db";
+import { getDb } from "@/db/runtime";
 
 type TrgmProbeClient = {
   execute: (query: ReturnType<typeof sql>) => Promise<{
@@ -23,7 +23,7 @@ export function resetTrgmAvailabilityForTests(): void {
 }
 
 export async function isPgTrgmAvailable(
-  client: TrgmProbeClient = db as TrgmProbeClient,
+  client?: TrgmProbeClient,
 ): Promise<boolean> {
   if (cached !== null) return cached;
 
@@ -33,7 +33,8 @@ export async function isPgTrgmAvailable(
   }
 
   try {
-    const result = await client.execute(
+    const database = client ?? (await getDb());
+    const result = await database.execute(
       sql`SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_trgm') AS available`,
     );
     cached = result.rows?.[0]?.available === true;

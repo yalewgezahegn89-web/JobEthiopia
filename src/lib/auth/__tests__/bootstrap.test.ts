@@ -24,6 +24,11 @@ vi.mock("@/db", () => {
   };
 });
 
+vi.mock("@/db/runtime", async () => {
+  const { db } = await import("../../../db");
+  return { getDb: async () => db };
+});
+
 const mockUsersFindFirst = mocks.mockUsersFindFirst;
 const mockInsert = mocks.mockInsert;
 

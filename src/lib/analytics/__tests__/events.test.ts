@@ -5,15 +5,15 @@ const mocks = vi.hoisted(() => ({
   mockValues: vi.fn(),
 }));
 
-vi.mock("@/db", () => ({
-  db: {
+vi.mock("@/db/runtime", () => ({
+  getDb: async () => ({
     insert: (...args: unknown[]) => {
       mocks.mockInsert(...args);
       return {
         values: (...args2: unknown[]) => mocks.mockValues(...args2),
       };
     },
-  },
+  }),
 }));
 
 import {

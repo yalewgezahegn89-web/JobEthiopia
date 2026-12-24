@@ -1,3 +1,4 @@
+import { getDb } from "@/db/runtime";
 import { withRouteMetrics } from "@/lib/observability/routeMetrics";
 import { NextResponse } from "next/server";
 import { jobListQuerySchema } from "@/lib/validations/jobQuery";
@@ -51,14 +52,18 @@ async function __wrapped_POST(request: Request) {
   }
 
   try {
-    const created = await createJobDirect(parsed.data, { organizationId });
+    const db = await getDb();
+    const created = await createJobDirect(parsed.data, { organizationId }, db);
 
-    await writeAuditLog({
-      action: "JOB_CREATED",
-      targetType: "job",
-      targetId: created.id,
-      metadata: { source: "api_key" },
-    });
+    await writeAuditLog(
+      {
+        action: "JOB_CREATED",
+        targetType: "job",
+        targetId: created.id,
+        metadata: { source: "api_key" },
+      },
+      db,
+    );
 
     return NextResponse.json({ item: created }, { status: 201 });
   } catch (err: unknown) {

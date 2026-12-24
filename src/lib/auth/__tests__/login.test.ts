@@ -29,6 +29,11 @@ vi.mock("@/db", () => {
   };
 });
 
+vi.mock("@/db/runtime", async () => {
+  const { db } = await import("../../../db");
+  return { getDb: async () => db };
+});
+
 vi.mock("../session", () => ({
   createSession: (...args: unknown[]) => mocks.mockCreateSession(...args),
   revokeSession: (...args: unknown[]) => mocks.mockRevokeSession(...args),

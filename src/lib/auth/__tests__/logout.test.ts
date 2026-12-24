@@ -62,6 +62,11 @@ vi.mock("@/db", () => {
   };
 });
 
+vi.mock("@/db/runtime", async () => {
+  const { db } = await import("../../../db");
+  return { getDb: async () => db };
+});
+
 const mockCookieGet = mocks.mockCookieGet;
 const mockCookieSet = mocks.mockCookieSet;
 const mockDeleteWhere = mocks.mockDeleteWhere;
