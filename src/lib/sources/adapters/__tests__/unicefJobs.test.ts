@@ -89,7 +89,7 @@ Crawl-delay: 5
 Sitemap: https://jobs.unicef.org/sitemap.xml
 `;
 
-const jobHtml = (overrides: Record<string, unknown> = {}) => {
+const jobHtml = (overrides: Record<string, unknown> = {}, pageUrl?: string) => {
   const jsonLd = {
     "@context": "https://schema.org/",
     "@type": "JobPosting",
@@ -104,6 +104,7 @@ const jobHtml = (overrides: Record<string, unknown> = {}) => {
       "@type": "Place",
       address: { "@type": "PostalAddress", addressLocality: "Addis Ababa", addressCountry: "ET" },
     },
+    ...(pageUrl ? { url: pageUrl } : {}),
     ...overrides,
   };
   return `<html><head><script type="application/ld+json">${JSON.stringify(jsonLd)}</script></head><body></body></html>`;
@@ -241,8 +242,8 @@ describe("UnicefJobsAdapter", () => {
     mocks.ssrfFetch.mockImplementation(async (url: string) => {
       if (url === "https://jobs.unicef.org/robots.txt") return okText(actualUnicefRobots);
       if (url === "https://jobs.unicef.org/sitemap.xml") return okText(sitemap);
-      if (url.endsWith("/jobs/a-job")) return okText(jobHtml({ title: "A Job" }));
-      if (url.endsWith("/jobs/b-job")) return okText(jobHtml({ title: "B Job", identifier: { "@type": "PropertyValue", name: "Requisition ID", value: "999" } }));
+      if (url.endsWith("/jobs/a-job")) return okText(jobHtml({ title: "A Job" }, "https://jobs.unicef.org/jobs/a-job"));
+      if (url.endsWith("/jobs/b-job")) return okText(jobHtml({ title: "B Job", identifier: { "@type": "PropertyValue", name: "Requisition ID", value: "999" } }, "https://jobs.unicef.org/jobs/b-job"));
       return { ok: false, status: 404, text: "" };
     });
 
@@ -260,6 +261,8 @@ describe("UnicefJobsAdapter", () => {
     expect(res.jobs[0].title).toBe("A Job");
     expect(res.jobs[0].sourceUrl).toBe("https://jobs.unicef.org/jobs/a-job");
     expect(res.jobs[0].applicationUrl).toBe("https://jobs.unicef.org/jobs/a-job");
+    expect(res.jobs[0].externalId).toBe("12345");
+    expect(res.jobs[1].externalId).toBe("999");
     expect(res.jobs[0].deadline).toBe("2027-03-25T00:00:00.000Z");
     expect(sleepCalls).toEqual([5000]); // between detail pages only
   });
@@ -291,7 +294,7 @@ describe("UnicefJobsAdapter", () => {
       if (url.endsWith("/robots.txt")) return okText(allowAllRobots);
       if (url.includes("sitemap")) return okText(sitemap);
       if (url.endsWith("/jobs/bad-job")) return { ok: true, status: 202, text: "" };
-      if (url.endsWith("/jobs/good-job")) return okText(jobHtml({ title: "Good Job" }));
+      if (url.endsWith("/jobs/good-job")) return okText(jobHtml({ title: "Good Job" }, "https://jobs.unicef.org/jobs/good-job"));
       return { ok: false, status: 404, text: "" };
     });
 
@@ -348,7 +351,7 @@ describe("UnicefJobsAdapter", () => {
     mocks.ssrfFetch.mockImplementation(async (url: string) => {
       if (url.endsWith("/robots.txt")) return okText(allowAllRobots);
       if (url.includes("sitemap")) return okText(sitemap);
-      return okText(jobHtml());
+      return okText(jobHtml({}, url));
     });
 
     const res = await new UnicefJobsAdapter({ now: () => new Date("2026-01-01T00:05:00Z"), crawlDelayMs: 0, sleep: async () => {} }).fetchJobs("source-unicef");
@@ -366,7 +369,7 @@ describe("UnicefJobsAdapter", () => {
     mocks.ssrfFetch.mockImplementation(async (url: string) => {
       if (url.endsWith("/robots.txt")) return okText(allowAllRobots);
       if (url.includes("sitemap")) return okText(sitemap);
-      return okText(jobHtml({ validThrough: "not-a-date" }));
+      return okText(jobHtml({ validThrough: "not-a-date" }, url));
     });
     const res = await new UnicefJobsAdapter({ now: () => new Date("2026-01-01T00:00:00Z"), crawlDelayMs: 0, sleep: async () => {} }).fetchJobs("source-unicef");
     expect(res.success).toBe(true);
@@ -420,7 +423,7 @@ describe("UnicefJobsAdapter", () => {
     mocks.ssrfFetch.mockImplementation(async (url: string) => {
       if (url.endsWith("/robots.txt")) return { ok: false, status: 503, text: "" };
       if (url.includes("sitemap")) return okText(sitemapXml([{ loc: "https://jobs.unicef.org/jobs/a-job" }]));
-      return okText(jobHtml());
+      return okText(jobHtml({}, url));
     });
     const res = await new UnicefJobsAdapter({ now: () => new Date("2026-01-01T00:00:00Z"), crawlDelayMs: 0, sleep: async () => {} }).fetchJobs("source-unicef");
     expect(res.success).toBe(false);
@@ -455,7 +458,7 @@ describe("UnicefJobsAdapter", () => {
     mocks.ssrfFetch.mockImplementation(async (url: string) => {
       if (url.endsWith("/robots.txt")) return { ok: false, status: 404, text: "not found" };
       if (url.includes("sitemap")) return okText(sitemap);
-      return okText(jobHtml());
+      return okText(jobHtml({}, url));
     });
     const res = await new UnicefJobsAdapter({ now: () => new Date("2026-01-01T00:00:00Z"), crawlDelayMs: 0, sleep: async () => {} }).fetchJobs("source-unicef");
     expect(res.success).toBe(true);
@@ -478,7 +481,7 @@ describe("UnicefJobsAdapter", () => {
       if (url.endsWith("/robots.txt")) return okText(robots);
       if (url.includes("sitemap")) return okText(sitemap);
       if (url.endsWith("/jobs/blocked-job")) throw new Error("should not fetch disallowed URL");
-      if (url.endsWith("/jobs/ok-job")) return okText(jobHtml({ title: "OK Job" }));
+      if (url.endsWith("/jobs/ok-job")) return okText(jobHtml({ title: "OK Job" }, "https://jobs.unicef.org/jobs/ok-job"));
       return { ok: false, status: 404, text: "" };
     });
     const res = await new UnicefJobsAdapter({ now: () => new Date("2026-01-01T00:00:00Z"), crawlDelayMs: 0, sleep: async () => {} }).fetchJobs("source-unicef");
@@ -504,7 +507,7 @@ describe("UnicefJobsAdapter", () => {
     mocks.ssrfFetch.mockImplementation(async (url: string) => {
       if (url.endsWith("/robots.txt")) return okText(robots);
       if (url.includes("sitemap")) return okText(sitemap);
-      return okText(jobHtml());
+      return okText(jobHtml({}, url));
     });
     const sleeps: number[] = [];
     const res = await new UnicefJobsAdapter({ now: () => new Date("2026-01-01T00:00:00Z"), crawlDelayMs: 5000, sleep: async (ms) => { sleeps.push(ms); } }).fetchJobs("source-unicef");
@@ -526,7 +529,7 @@ describe("UnicefJobsAdapter", () => {
     mocks.ssrfFetch.mockImplementation(async (url: string) => {
       if (url.endsWith("/robots.txt")) return okText(robots);
       if (url.includes("sitemap")) return okText(sitemap);
-      return okText(jobHtml());
+      return okText(jobHtml({}, url));
     });
     const sleeps: number[] = [];
     await new UnicefJobsAdapter({ now: () => new Date("2026-01-01T00:00:00Z"), crawlDelayMs: 0, sleep: async (ms) => { sleeps.push(ms); } }).fetchJobs("source-unicef");
@@ -556,7 +559,7 @@ describe("UnicefJobsAdapter", () => {
       expect(opts?.httpsOnly).toBe(true);
       expect(opts?.isAllowedHostname?.("jobs.unicef.org")).toBe(true);
       expect(opts?.headers?.["user-agent"]).toContain("JobEthiopiaBot/1.0");
-      return okText(jobHtml());
+      return okText(jobHtml({}, url));
     });
     const res = await new UnicefJobsAdapter({ now: () => new Date("2026-01-01T00:00:00Z"), crawlDelayMs: 0, sleep: async () => {} }).fetchJobs("source-unicef");
     expect(res.success).toBe(true);
@@ -578,5 +581,218 @@ describe("UnicefJobsAdapter", () => {
     expect(res.success).toBe(false);
     if (!res.success) expect(res.error).toContain("disallowed");
     expect(mocks.ssrfFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects JSON-LD posting whose URL identifies a different vacancy and records retryable failure", async () => {
+    const sitemap = sitemapXml([{ loc: "https://jobs.unicef.org/jobs/4-kyrgyzstan" }]);
+    const saved: Array<{ ingestionCursor?: unknown }> = [];
+    const db = {
+      query: { sources: { findFirst: vi.fn().mockResolvedValueOnce(mocks.source).mockResolvedValueOnce({ id: "source-unicef", ingestionCursor: null }) } },
+      update: vi.fn(() => ({ set: vi.fn((v: { ingestionCursor?: unknown }) => { saved.push(v); return { where: vi.fn(() => ({ returning: vi.fn().mockResolvedValue([{ id: "source-unicef", ingestionCursor: v.ingestionCursor }]) })) }; }) })),
+    };
+    mocks.getDb.mockResolvedValue(db);
+    mocks.ssrfFetch.mockImplementation(async (url: string) => {
+      if (url.endsWith("/robots.txt")) return okText(allowAllRobots);
+      if (url.includes("sitemap")) return okText(sitemap);
+      // JSON-LD points to a different vacancy URL.
+      return okText(jobHtml({ title: "Lao PDR vacancy", url: "https://jobs.unicef.org/jobs/advocacy-specialist-lao-pdr" }, "https://jobs.unicef.org/jobs/advocacy-specialist-lao-pdr"));
+    });
+
+    const res = await new UnicefJobsAdapter({ now: () => new Date("2026-01-01T00:00:00Z"), crawlDelayMs: 0, sleep: async () => {} }).fetchJobs("source-unicef");
+    expect(res.success).toBe(true);
+    if (res.success) expect(res.jobs).toHaveLength(0);
+    const cursor = saved[saved.length - 1]?.ingestionCursor as { failures: Record<string, { attempts: number; lastCycle: number; lastAt: string; reason: string }>; cycle: number };
+    expect(cursor.failures["https://jobs.unicef.org/jobs/4-kyrgyzstan"].reason).toContain("No JobPosting matched the fetched detail page URL");
+    expect(shouldRetryFailedUrl(cursor.failures["https://jobs.unicef.org/jobs/4-kyrgyzstan"], cursor.cycle)).toBe(true);
+  });
+
+  it("does not ingest unrelated posting when page contains multiple JobPosting objects", async () => {
+    const sitemap = sitemapXml([{ loc: "https://jobs.unicef.org/jobs/4-kyrgyzstan" }]);
+    const saved: Array<{ ingestionCursor?: unknown }> = [];
+    const db = {
+      query: { sources: { findFirst: vi.fn().mockResolvedValueOnce(mocks.source).mockResolvedValueOnce({ id: "source-unicef", ingestionCursor: null }) } },
+      update: vi.fn(() => ({ set: vi.fn((v: { ingestionCursor?: unknown }) => { saved.push(v); return { where: vi.fn(() => ({ returning: vi.fn().mockResolvedValue([{ id: "source-unicef", ingestionCursor: v.ingestionCursor }]) })) }; }) })),
+    };
+    mocks.getDb.mockResolvedValue(db);
+    const wrong = {
+      "@context": "https://schema.org/",
+      "@type": "JobPosting",
+      title: "Wrong Vacancy",
+      description: "<p>Wrong</p>",
+      datePosted: "2026-12-24T00:00:00Z",
+      validThrough: "2027-03-25T00:00:00Z",
+      hiringOrganization: { "@type": "Organization", name: "UNICEF" },
+      identifier: { "@type": "PropertyValue", name: "Requisition ID", value: "99999" },
+      url: "https://jobs.unicef.org/jobs/other-vacancy",
+    };
+    const right = {
+      "@context": "https://schema.org/",
+      "@type": "JobPosting",
+      title: "Kyrgyzstan Vacancy",
+      description: "<p>Right</p>",
+      datePosted: "2026-12-24T00:00:00Z",
+      validThrough: "2027-03-25T00:00:00Z",
+      hiringOrganization: { "@type": "Organization", name: "UNICEF" },
+      identifier: { "@type": "PropertyValue", name: "Requisition ID", value: "597655" },
+      url: "https://jobs.unicef.org/jobs/4-kyrgyzstan",
+    };
+    const html = `<html><head>
+      <script type="application/ld+json">${JSON.stringify(wrong)}</script>
+      <script type="application/ld+json">${JSON.stringify(right)}</script>
+    </head></html>`;
+    mocks.ssrfFetch.mockImplementation(async (url: string) => {
+      if (url.endsWith("/robots.txt")) return okText(allowAllRobots);
+      if (url.includes("sitemap")) return okText(sitemap);
+      return okText(html);
+    });
+
+    const res = await new UnicefJobsAdapter({ now: () => new Date("2026-01-01T00:00:00Z"), crawlDelayMs: 0, sleep: async () => {} }).fetchJobs("source-unicef");
+    expect(res.success).toBe(true);
+    if (!res.success) return;
+    expect(res.jobs).toHaveLength(1);
+    expect(res.jobs[0].title).toBe("Kyrgyzstan Vacancy");
+    expect(res.jobs[0].sourceUrl).toBe("https://jobs.unicef.org/jobs/4-kyrgyzstan");
+    expect(res.jobs[0].applicationUrl).toBe("https://jobs.unicef.org/jobs/4-kyrgyzstan");
+    expect(res.jobs[0].externalId).toBe("597655");
+    expect(saved.length).toBeGreaterThan(0);
+  });
+
+  it("does not allow generic source label to become externalId; falls back to canonical detail URL", async () => {
+    const sitemap = sitemapXml([{ loc: "https://jobs.unicef.org/jobs/4-kyrgyzstan" }]);
+    const db = {
+      query: { sources: { findFirst: vi.fn().mockResolvedValueOnce(mocks.source).mockResolvedValueOnce({ id: "source-unicef", ingestionCursor: null }) } },
+      update: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn(() => ({ returning: vi.fn().mockResolvedValue([{ id: "source-unicef" }]) })) })) })),
+    };
+    mocks.getDb.mockResolvedValue(db);
+    mocks.ssrfFetch.mockImplementation(async (url: string) => {
+      if (url.endsWith("/robots.txt")) return okText(allowAllRobots);
+      if (url.includes("sitemap")) return okText(sitemap);
+      // identifier.name is a generic label and there is no value.
+      return okText(jobHtml({ identifier: { "@type": "PropertyValue", name: "unicef Careers" } }, "https://jobs.unicef.org/jobs/4-kyrgyzstan"));
+    });
+
+    const res = await new UnicefJobsAdapter({ now: () => new Date("2026-01-01T00:00:00Z"), crawlDelayMs: 0, sleep: async () => {} }).fetchJobs("source-unicef");
+    expect(res.success).toBe(true);
+    if (!res.success) return;
+    expect(res.jobs).toHaveLength(1);
+    expect(res.jobs[0].externalId).toBe("unicef:detail:https://jobs.unicef.org/jobs/4-kyrgyzstan");
+    expect(res.jobs[0].sourceUrl).toBe("https://jobs.unicef.org/jobs/4-kyrgyzstan");
+  });
+
+  it("rejects same-host applicationUrl pointing to a different vacancy when @id matches detail page (no wrong URL persisted)", async () => {
+    const sitemap = sitemapXml([{ loc: "https://jobs.unicef.org/jobs/4-kyrgyzstan" }]);
+    const db = {
+      query: { sources: { findFirst: vi.fn().mockResolvedValueOnce(mocks.source).mockResolvedValueOnce({ id: "source-unicef", ingestionCursor: null }) } },
+      update: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn(() => ({ returning: vi.fn().mockResolvedValue([{ id: "source-unicef" }]) })) })) })),
+    };
+    mocks.getDb.mockResolvedValue(db);
+    mocks.ssrfFetch.mockImplementation(async (url: string) => {
+      if (url.endsWith("/robots.txt")) return okText(allowAllRobots);
+      if (url.includes("sitemap")) return okText(sitemap);
+      // @id matches fetched detail page, url is absent, but applicationUrl points to a different UNICEF vacancy.
+      const wrongApply = "https://jobs.unicef.org/jobs/advocacy-specialist-no-3-ta-139901-vientiane-lao-pdr";
+      return okText(jobHtml({
+        "@id": "https://jobs.unicef.org/jobs/4-kyrgyzstan",
+        url: undefined,
+        applicationUrl: wrongApply,
+        title: "Kyrgyzstan Vacancy",
+        identifier: { "@type": "PropertyValue", name: "Requisition ID", value: "597655" },
+      }));
+    });
+
+    const res = await new UnicefJobsAdapter({ now: () => new Date("2026-01-01T00:00:00Z"), crawlDelayMs: 0, sleep: async () => {} }).fetchJobs("source-unicef");
+    expect(res.success).toBe(true);
+    if (!res.success) return;
+    expect(res.jobs).toHaveLength(1);
+    expect(res.jobs[0].title).toBe("Kyrgyzstan Vacancy");
+    expect(res.jobs[0].sourceUrl).toBe("https://jobs.unicef.org/jobs/4-kyrgyzstan");
+    expect(res.jobs[0].applicationUrl).toBe("https://jobs.unicef.org/jobs/4-kyrgyzstan");
+    expect(res.jobs[0].applicationUrl).not.toContain("lao-pdr");
+  });
+
+  it("does not use unknown label-only PropertyValue as externalId; falls back to canonical detail URL", async () => {
+    const sitemap = sitemapXml([{ loc: "https://jobs.unicef.org/jobs/4-kyrgyzstan" }]);
+    const db = {
+      query: { sources: { findFirst: vi.fn().mockResolvedValueOnce(mocks.source).mockResolvedValueOnce({ id: "source-unicef", ingestionCursor: null }) } },
+      update: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn(() => ({ returning: vi.fn().mockResolvedValue([{ id: "source-unicef" }]) })) })) })),
+    };
+    mocks.getDb.mockResolvedValue(db);
+    mocks.ssrfFetch.mockImplementation(async (url: string) => {
+      if (url.endsWith("/robots.txt")) return okText(allowAllRobots);
+      if (url.includes("sitemap")) return okText(sitemap);
+      return okText(jobHtml({ identifier: { "@type": "PropertyValue", name: "Totally Unknown Label" } }, "https://jobs.unicef.org/jobs/4-kyrgyzstan"));
+    });
+
+    const res = await new UnicefJobsAdapter({ now: () => new Date("2026-01-01T00:00:00Z"), crawlDelayMs: 0, sleep: async () => {} }).fetchJobs("source-unicef");
+    expect(res.success).toBe(true);
+    if (!res.success) return;
+    expect(res.jobs).toHaveLength(1);
+    expect(res.jobs[0].externalId).toBe("unicef:detail:https://jobs.unicef.org/jobs/4-kyrgyzstan");
+  });
+});
+
+describe("schemaOrgJobPosting identifier extraction", () => {
+  it("prefers PropertyValue value over name for externalId", async () => {
+    const { parseSchemaOrgJobPostingBody } = await import("../schemaOrgJobPosting");
+    const body = JSON.stringify({
+      "@context": "https://schema.org/",
+      "@type": "JobPosting",
+      title: "T",
+      description: "D",
+      hiringOrganization: { name: "UNICEF" },
+      identifier: { "@type": "PropertyValue", name: "Requisition ID", value: "12345" },
+      url: "https://jobs.unicef.org/jobs/4-kyrgyzstan",
+    });
+    const parsed = parseSchemaOrgJobPostingBody(body, {
+      sourceId: "s1",
+      sourceName: "UNICEF Careers",
+      baseUrl: "https://jobs.unicef.org/jobs/4-kyrgyzstan",
+    }, { canonicalPageUrl: "https://jobs.unicef.org/jobs/4-kyrgyzstan" });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.jobs[0].externalId).toBe("12345");
+  });
+
+  it("uses numeric/value identifier and does not fall back to label", async () => {
+    const { parseSchemaOrgJobPostingBody } = await import("../schemaOrgJobPosting");
+    const body = JSON.stringify({
+      "@context": "https://schema.org/",
+      "@type": "JobPosting",
+      title: "T",
+      description: "D",
+      hiringOrganization: { name: "UNICEF" },
+      identifier: { "@type": "PropertyValue", name: "Some Random Label", value: 597655 },
+      url: "https://jobs.unicef.org/jobs/4-kyrgyzstan",
+    });
+    const parsed = parseSchemaOrgJobPostingBody(body, {
+      sourceId: "s1",
+      sourceName: "UNICEF Careers",
+      baseUrl: "https://jobs.unicef.org/jobs/4-kyrgyzstan",
+    });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.jobs[0].externalId).toBe("597655");
+  });
+
+  it("does not use PropertyValue name as externalId when value is missing", async () => {
+    const { parseSchemaOrgJobPostingBody } = await import("../schemaOrgJobPosting");
+    const body = JSON.stringify({
+      "@context": "https://schema.org/",
+      "@type": "JobPosting",
+      title: "T",
+      description: "D",
+      hiringOrganization: { name: "UNICEF" },
+      identifier: { "@type": "PropertyValue", name: "Some Random Label" },
+      url: "https://jobs.unicef.org/jobs/4-kyrgyzstan",
+    });
+    const parsed = parseSchemaOrgJobPostingBody(body, {
+      sourceId: "s1",
+      sourceName: "UNICEF Careers",
+      baseUrl: "https://jobs.unicef.org/jobs/4-kyrgyzstan",
+    });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    // no value -> parser must not use label; falls back to URL
+    expect(parsed.jobs[0].externalId).toBe("https://jobs.unicef.org/jobs/4-kyrgyzstan");
   });
 });

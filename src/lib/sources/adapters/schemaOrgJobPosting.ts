@@ -159,6 +159,29 @@ function applicantLocationText(value: unknown): string | null {
   return parts.length > 0 ? parts.join("; ") : null;
 }
 
+function identifierText(value: unknown): string | null {
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  }
+  if (typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const text = identifierText(item);
+      if (text) return text;
+    }
+    return null;
+  }
+  if (isRecord(value)) {
+    // PropertyValue/structured identifiers: prefer actual value over label/name.
+    // Never use `name` as a unique identifier when no value is present.
+    return textOf(value.value) ?? textOf(value["@value"]) ?? null;
+  }
+  return null;
+}
+
 function mapJobPosting(
   posting: JsonRecord,
   context: FeedParseContext,
@@ -192,13 +215,7 @@ function mapJobPosting(
   const applicantEligibility: ApplicantEligibility =
     classifyApplicantEligibility(...eligibilityTexts);
 
-  const identifier = posting.identifier;
-  const externalId =
-    textOf(identifier) ??
-    (isRecord(identifier)
-      ? textOf(identifier.value) ?? textOf(identifier.name)
-      : null) ??
-    (rawUrl ? String(rawUrl) : null);
+  const externalId = identifierText(posting.identifier) ?? (rawUrl ? String(rawUrl) : null);
 
   return {
     title,
@@ -232,6 +249,45 @@ export type SchemaOrgParseResult =
   | { ok: true; jobs: RawJobInput[]; found: number }
   | { ok: false; error: string };
 
+function canonicalizeIdentityUrl(value: unknown, baseUrl: string): string | null {
+  if (typeof value !== "string") return null;
+  const resolved = resolveSafeHttpUrl(value, baseUrl);
+  if (!resolved) return null;
+  try {
+    const url = new URL(resolved);
+    url.hash = "";
+    // Normalize trailing slash (except root) for identity comparison.
+    if (url.pathname.length > 1 && url.pathname.endsWith("/")) {
+      url.pathname = url.pathname.replace(/\/+$/, "");
+    }
+    url.hostname = url.hostname.toLowerCase();
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+function postingIdentityUrls(posting: JsonRecord, baseUrl: string): string[] {
+  const candidates = [posting.url, posting["@id"]];
+  const out: string[] = [];
+  for (const candidate of candidates) {
+    const canonical = canonicalizeIdentityUrl(candidate, baseUrl);
+    if (canonical) out.push(canonical);
+  }
+  return Array.from(new Set(out));
+}
+
+export type SchemaOrgParseOptions = {
+  maxItems?: number;
+  /**
+   * When provided, only accept JobPosting(s) whose declared url/@id matches
+   * this canonical page URL. Postings declaring a different url/@id are
+   * rejected as mismatched. If no posting can be unambiguously matched,
+   * parsing fails.
+   */
+  canonicalPageUrl?: string;
+};
+
 /**
  * Extracts and parses schema.org `JobPosting` records from a JSON document,
  * a JSON-LD array, or an HTML page containing `application/ld+json` blocks.
@@ -243,8 +299,16 @@ export type SchemaOrgParseResult =
 export function parseSchemaOrgJobPostingBody(
   text: string,
   context: FeedParseContext,
-  maxItems = 100,
+  maxItemsOrOptions: number | SchemaOrgParseOptions = 100,
 ): SchemaOrgParseResult {
+  const options: SchemaOrgParseOptions =
+    typeof maxItemsOrOptions === "number"
+      ? { maxItems: maxItemsOrOptions }
+      : maxItemsOrOptions;
+  const maxItems = options.maxItems ?? 100;
+  const canonicalPageUrl = options.canonicalPageUrl
+    ? canonicalizeIdentityUrl(options.canonicalPageUrl, options.canonicalPageUrl)
+    : null;
   const trimmed = text.trim();
   if (!trimmed) return { ok: false, error: "Empty response" };
 
@@ -279,9 +343,36 @@ export function parseSchemaOrgJobPostingBody(
   }
 
   const jobs: RawJobInput[] = [];
+  let mismatchedCount = 0;
   for (const posting of postings.slice(0, maxItems)) {
+    if (canonicalPageUrl) {
+      const identities = postingIdentityUrls(posting, context.baseUrl);
+      if (identities.length === 0) {
+        // No declared identity URL/@id: cannot reliably bind to fetched page.
+        mismatchedCount += 1;
+        continue;
+      }
+      const hasMatch = identities.includes(canonicalPageUrl);
+      const hasConflict = identities.some((id) => id !== canonicalPageUrl);
+      if (!hasMatch || hasConflict) {
+        // Different vacancy (or conflicting identities) - never ingest.
+        mismatchedCount += 1;
+        continue;
+      }
+    }
+
     const job = mapJobPosting(posting, context);
     if (job) jobs.push(job);
+  }
+
+  if (canonicalPageUrl && jobs.length === 0) {
+    return {
+      ok: false,
+      error:
+        mismatchedCount > 0
+          ? "No JobPosting matched the fetched detail page URL"
+          : "No JobPosting found for the fetched detail page URL",
+    };
   }
 
   return { ok: true, jobs, found: postings.length };

@@ -366,11 +366,65 @@ function isApprovedHttpsUrl(url: string, hostAllowed: (host: string) => boolean)
   }
 }
 
-function mapJsonLdJob(job: RawJobInput, detailUrl: string): RawJobInput {
+function canonicalizeDetailIdentityUrl(detailUrl: string): string {
+  try {
+    const url = new URL(detailUrl);
+    url.hash = "";
+    if (url.pathname.length > 1 && url.pathname.endsWith("/")) {
+      url.pathname = url.pathname.replace(/\/+$/, "");
+    }
+    url.hostname = url.hostname.toLowerCase();
+    return url.toString();
+  } catch {
+    return detailUrl;
+  }
+}
+
+function isGenericExternalId(value: string | null | undefined, sourceName: string): boolean {
+  if (!value) return true;
+  const normalized = value.trim().toLowerCase();
+  if (!normalized) return true;
+  const generic = new Set([
+    sourceName.trim().toLowerCase(),
+    "unicef careers",
+    "unicef",
+    "requisition id",
+    "job posting",
+  ]);
+  if (generic.has(normalized)) return true;
+  // A URL is not a stable requisition/value identifier; use our deterministic fallback.
+  if (/^https?:\/\//i.test(normalized)) return true;
+  return false;
+}
+
+function stableUnicefExternalId(detailUrl: string): string {
+  return `unicef:detail:${canonicalizeDetailIdentityUrl(detailUrl)}`;
+}
+
+function mapJsonLdJob(job: RawJobInput, detailUrl: string, sourceName: string): RawJobInput {
+  const canonicalDetailUrl = canonicalizeDetailIdentityUrl(detailUrl);
+  const candidateApplicationUrl =
+    job.applicationUrl && isApprovedHttpsUrl(job.applicationUrl, isAllowedUnicefRequestHost)
+      ? canonicalizeDetailIdentityUrl(job.applicationUrl)
+      : null;
+  // Only keep a distinct application URL when it is provably the same vacancy.
+  // Otherwise prefer the canonical fetched detail URL (safe, no cross-vacancy link).
+  const applicationUrl =
+    candidateApplicationUrl && candidateApplicationUrl === canonicalDetailUrl
+      ? candidateApplicationUrl
+      : canonicalDetailUrl;
+
+  const externalId = !isGenericExternalId(job.externalId, sourceName)
+    ? job.externalId!.trim()
+    : stableUnicefExternalId(canonicalDetailUrl);
+
   return {
     ...job,
-    sourceUrl: job.sourceUrl ?? detailUrl,
-    applicationUrl: job.applicationUrl ?? detailUrl,
+    // Canonical source identity is the fetched detail page URL.
+    sourceUrl: canonicalDetailUrl,
+    // Keep application URL only when proven same-vacancy; never cross-vacancy.
+    applicationUrl,
+    externalId,
     // Missing/malformed validThrough has already been mapped to null by parser.
   };
 }
@@ -584,11 +638,15 @@ export class UnicefJobsAdapter implements SourceAdapter {
           continue;
         }
 
-        const parsed = parseSchemaOrgJobPostingBody(body, {
-          sourceId: source.id,
-          sourceName: source.name,
-          baseUrl: entry.url,
-        });
+        const parsed = parseSchemaOrgJobPostingBody(
+          body,
+          {
+            sourceId: source.id,
+            sourceName: source.name,
+            baseUrl: entry.url,
+          },
+          { maxItems: 10, canonicalPageUrl: entry.url },
+        );
 
         if (!parsed.ok) {
           failedUrls.set(entry.url, parsed.error);
@@ -598,10 +656,14 @@ export class UnicefJobsAdapter implements SourceAdapter {
           failedUrls.set(entry.url, "no_jobposting_jsonld");
           continue;
         }
+        if (parsed.jobs.length > 1) {
+          failedUrls.set(entry.url, "ambiguous_multiple_jobpostings");
+          continue;
+        }
 
         for (const job of parsed.jobs) {
-          // Keep canonical detail URL. validThrough missing/malformed is already null from parser.
-          jobs.push(mapJsonLdJob(job, entry.url));
+          // Bind source identity to the fetched detail page; reject/avoid cross-vacancy URLs.
+          jobs.push(mapJsonLdJob(job, entry.url, source.name));
         }
       }
 
