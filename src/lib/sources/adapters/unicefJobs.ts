@@ -294,6 +294,7 @@ async function fetchText(url: string, maxBytes: number): Promise<
       method: "GET",
       maxBytes,
       headers: { "user-agent": UNICEF_USER_AGENT, accept: "text/plain,text/xml,text/html,application/xhtml+xml,*/*;q=0.8" },
+      httpsOnly: true,
       isAllowedHostname: isAllowedUnicefRequestHost,
     });
   } catch (err: unknown) {
@@ -324,6 +325,7 @@ async function loadUnicefRobotsPolicy(): Promise<RobotsPolicy> {
       method: "GET",
       maxBytes: getMaxRobotsBytes(),
       headers: { "user-agent": UNICEF_USER_AGENT, accept: "text/plain,*/*;q=0.8" },
+      httpsOnly: true,
       isAllowedHostname: isAllowedUnicefRequestHost,
     });
   } catch (err: unknown) {

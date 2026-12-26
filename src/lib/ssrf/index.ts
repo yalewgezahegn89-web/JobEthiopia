@@ -43,14 +43,20 @@ export class SsrfError extends Error {
   }
 }
 
-function validateScheme(rawUrl: string): URL {
+function validateScheme(rawUrl: string, httpsOnly = false): URL {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
   } catch {
     throw new SsrfError(`Invalid URL: ${rawUrl}`);
   }
-  if (!ALLOWED_SCHEMES.has(parsed.protocol)) {
+  if (httpsOnly) {
+    if (parsed.protocol !== "https:") {
+      throw new SsrfError(
+        `Blocked URL scheme "${parsed.protocol}" — only https is allowed`,
+      );
+    }
+  } else if (!ALLOWED_SCHEMES.has(parsed.protocol)) {
     throw new SsrfError(
       `Blocked URL scheme "${parsed.protocol}" — only http and https are allowed`,
     );
@@ -239,18 +245,6 @@ function resolveLocation(location: string, base: URL): URL {
   }
 }
 
-function assertAllowedHostname(
-  url: URL,
-  isAllowedHostname?: (hostname: string) => boolean,
-): void {
-  if (!isAllowedHostname) return;
-  if (!isAllowedHostname(url.hostname)) {
-    throw new SsrfError(
-      `Blocked redirect/URL hostname "${url.hostname}" by allowlist`,
-    );
-  }
-}
-
 export interface SsrfFetchOptions {
   method?: string;
   /**
@@ -278,6 +272,10 @@ export interface SsrfFetchOptions {
    * allowed is rejected before DNS resolution/connection.
    */
   isAllowedHostname?: (hostname: string) => boolean;
+  /**
+   * When true, only HTTPS URLs are allowed (initial URL and redirects).
+   */
+  httpsOnly?: boolean;
 }
 
 function sanitizeHeaders(
@@ -299,11 +297,183 @@ export interface SsrfFetchResult {
   text?: string;
 }
 
-export async function ssrfFetch(
+function assertAllowedHostname(
+  url: URL,
+  isAllowedHostname?: (hostname: string) => boolean,
+): void {
+  if (!isAllowedHostname) return;
+  if (!isAllowedHostname(url.hostname)) {
+    throw new SsrfError(
+      `Blocked redirect/URL hostname "${url.hostname}" by allowlist`,
+    );
+  }
+}
+
+function isCloudflareWorkersRuntime(): boolean {
+  const nav = (globalThis as { navigator?: { userAgent?: string } }).navigator;
+  return typeof nav?.userAgent === "string" && nav.userAgent === "Cloudflare-Workers";
+}
+
+async function readBodyTextWithLimit(
+  response: Response,
+  maxBytes?: number,
+): Promise<string | undefined> {
+  if (maxBytes === undefined) {
+    // Discard body without reading into memory.
+    try {
+      await response.arrayBuffer();
+    } catch {
+      // ignore
+    }
+    return undefined;
+  }
+
+  if (!response.body) {
+    const text = await response.text();
+    const size = new TextEncoder().encode(text).byteLength;
+    if (size > maxBytes) {
+      throw new SsrfError(`Response body exceeded ${maxBytes} bytes`);
+    }
+    return text;
+  }
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        received += value.byteLength;
+        if (received > maxBytes) {
+          try {
+            await reader.cancel();
+          } catch {
+            // ignore
+          }
+          throw new SsrfError(`Response body exceeded ${maxBytes} bytes`);
+        }
+        chunks.push(value);
+      }
+    }
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      // ignore
+    }
+  }
+
+  const merged = new Uint8Array(received);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder("utf-8").decode(merged);
+}
+
+async function ssrfFetchCloudflare(
   rawUrl: string,
   options: SsrfFetchOptions = {},
 ): Promise<SsrfFetchResult> {
-  const parsed = validateScheme(rawUrl);
+  const parsed = validateScheme(rawUrl, options.httpsOnly === true);
+  // Cloudflare Workers cannot perform Node-style DNS IP pinning. Fail closed
+  // unless the caller constrains destinations to an explicit hostname allowlist.
+  if (!options.isAllowedHostname) {
+    throw new SsrfError(
+      "Cloudflare SSRF transport requires an explicit hostname allowlist",
+    );
+  }
+  assertAllowedHostname(parsed, options.isAllowedHostname);
+
+  const method = (options.method ?? "GET").toUpperCase();
+  const requestHeaders = sanitizeHeaders(options.headers);
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const deadline = Date.now() + TIMEOUT_MS;
+
+  try {
+    let currentUrl = parsed;
+    let hops = 0;
+
+    while (hops <= MAX_REDIRECTS) {
+      assertWithinBudget(deadline);
+
+      const sameOrigin = currentUrl.origin === parsed.origin;
+      const hopHeaders = requestHeaders && sameOrigin ? requestHeaders : undefined;
+      const hopBody = options.body !== undefined && sameOrigin ? options.body : undefined;
+
+      let response: Response;
+      try {
+        response = await fetch(currentUrl.toString(), {
+          method,
+          headers: hopHeaders,
+          body: hopBody,
+          redirect: "manual",
+          signal: controller.signal,
+        });
+      } catch (err) {
+        if (err instanceof SsrfError) throw err;
+        if (
+          err instanceof Error &&
+          (err.name === "AbortError" || err.message.includes("abort"))
+        ) {
+          throw new SsrfError("Request timed out");
+        }
+        throw err;
+      }
+
+      const location = response.headers.get("location");
+      if (response.status >= 300 && response.status < 400 && location) {
+        // Drain/ignore redirect body.
+        try {
+          await response.arrayBuffer();
+        } catch {
+          // ignore
+        }
+        hops += 1;
+        if (hops > MAX_REDIRECTS) {
+          throw new SsrfError(`Too many redirects (max ${MAX_REDIRECTS})`);
+        }
+        const redirectUrl = resolveLocation(location, currentUrl);
+        validateScheme(redirectUrl.toString(), options.httpsOnly === true);
+        assertAllowedHostname(redirectUrl, options.isAllowedHostname);
+        assertWithinBudget(deadline);
+        currentUrl = redirectUrl;
+        continue;
+      }
+
+      const text = await readBodyTextWithLimit(response, options.maxBytes);
+      return {
+        ok: response.status >= 200 && response.status < 400,
+        status: response.status,
+        ...(options.maxBytes !== undefined && text !== undefined ? { text } : {}),
+      };
+    }
+
+    throw new SsrfError(`Too many redirects (max ${MAX_REDIRECTS})`);
+  } catch (err) {
+    if (err instanceof SsrfError) throw err;
+    if (
+      err instanceof Error &&
+      (err.name === "AbortError" || err.message.includes("abort"))
+    ) {
+      throw new SsrfError("Request timed out");
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function ssrfFetchNode(
+  rawUrl: string,
+  options: SsrfFetchOptions = {},
+): Promise<SsrfFetchResult> {
+  const parsed = validateScheme(rawUrl, options.httpsOnly === true);
   assertAllowedHostname(parsed, options.isAllowedHostname);
   const method = (options.method ?? "GET").toUpperCase();
   const requestHeaders = sanitizeHeaders(options.headers);
@@ -354,7 +524,7 @@ export async function ssrfFetch(
         }
 
         const redirectUrl = resolveLocation(result.headers.location, currentUrl);
-        validateScheme(redirectUrl.toString());
+        validateScheme(redirectUrl.toString(), options.httpsOnly === true);
         assertAllowedHostname(redirectUrl, options.isAllowedHostname);
         validatedAddresses = await resolveAndValidateIp(redirectUrl.hostname);
         assertWithinBudget(deadline);
@@ -386,4 +556,14 @@ export async function ssrfFetch(
   } finally {
     clearTimeout(timer);
   }
+}
+
+export async function ssrfFetch(
+  rawUrl: string,
+  options: SsrfFetchOptions = {},
+): Promise<SsrfFetchResult> {
+  if (isCloudflareWorkersRuntime()) {
+    return ssrfFetchCloudflare(rawUrl, options);
+  }
+  return ssrfFetchNode(rawUrl, options);
 }

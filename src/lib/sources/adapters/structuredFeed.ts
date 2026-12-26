@@ -75,12 +75,16 @@ export function parseStructuredFeedBody(
 async function fetchStructured(
   source: FeedSourceRecord,
   maxItems: number,
+  isAllowedHostname?: (hostname: string) => boolean,
+  httpsOnly?: boolean,
 ): Promise<FetchResult> {
   let response;
   try {
     response = await ssrfFetch(source.baseUrl!, {
       method: "GET",
       maxBytes: MAX_FEED_BYTES,
+      ...(isAllowedHostname ? { isAllowedHostname } : {}),
+      ...(httpsOnly ? { httpsOnly: true } : {}),
     });
   } catch (err: unknown) {
     return { success: false, error: errorMessage(err) };
@@ -147,6 +151,6 @@ export class AirlineWebsiteAdapter implements SourceAdapter {
       };
     }
 
-    return fetchStructured(source, this.maxItems);
+    return fetchStructured(source, this.maxItems, isAllowedAirlineHost, true);
   }
 }

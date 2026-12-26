@@ -540,14 +540,20 @@ describe("UnicefJobsAdapter", () => {
       update: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn(() => ({ returning: vi.fn().mockResolvedValue([{ id: "source-unicef" }]) })) })) })),
     };
     mocks.getDb.mockResolvedValue(db);
-    mocks.ssrfFetch.mockImplementation(async (url: string, opts?: { isAllowedHostname?: (h: string) => boolean; headers?: Record<string, string> }) => {
-      if (url.endsWith("/robots.txt")) return okText(actualUnicefRobots);
+    mocks.ssrfFetch.mockImplementation(async (url: string, opts?: { isAllowedHostname?: (h: string) => boolean; headers?: Record<string, string>; httpsOnly?: boolean }) => {
+      if (url.endsWith("/robots.txt")) {
+        expect(opts?.httpsOnly).toBe(true);
+        expect(opts?.isAllowedHostname?.("jobs.unicef.org")).toBe(true);
+        return okText(actualUnicefRobots);
+      }
       if (url.includes("sitemap")) {
         // simulate ssrfFetch enforcing allowlist on redirect target by throwing
+        expect(opts?.httpsOnly).toBe(true);
         expect(opts?.isAllowedHostname?.("jobs.unicef.org")).toBe(true);
         expect(opts?.isAllowedHostname?.("evil.example")).toBe(false);
         return okText(sitemap);
       }
+      expect(opts?.httpsOnly).toBe(true);
       expect(opts?.isAllowedHostname?.("jobs.unicef.org")).toBe(true);
       expect(opts?.headers?.["user-agent"]).toContain("JobEthiopiaBot/1.0");
       return okText(jobHtml());

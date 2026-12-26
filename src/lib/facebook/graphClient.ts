@@ -165,6 +165,7 @@ async function graphGet<T>(
 
     let response: Awaited<ReturnType<typeof ssrfFetch>>;
     try {
+      const graphHost = new URL(getFacebookGraphConfig().apiBaseUrl).hostname;
       response = await ssrfFetch(url, {
         method: "GET",
         maxBytes: 1_000_000,
@@ -172,6 +173,8 @@ async function graphGet<T>(
           Authorization: `Bearer ${accessToken}`,
           Accept: "application/json",
         },
+        httpsOnly: true,
+        isAllowedHostname: (hostname) => hostname === graphHost,
       });
     } catch (err) {
       lastError = redactFacebookSecrets(
@@ -396,6 +399,7 @@ export async function createPageFeedPost(
 
   let response: Awaited<ReturnType<typeof ssrfFetch>>;
   try {
+    const graphHost = new URL(getFacebookGraphConfig().apiBaseUrl).hostname;
     response = await ssrfFetch(url, {
       method: "POST",
       maxBytes: 100_000,
@@ -405,6 +409,8 @@ export async function createPageFeedPost(
         Accept: "application/json",
       },
       body: form.toString(),
+      httpsOnly: true,
+      isAllowedHostname: (hostname) => hostname === graphHost,
     });
   } catch (err) {
     // Network-level failure (timeout, DNS, connection reset): no definitive

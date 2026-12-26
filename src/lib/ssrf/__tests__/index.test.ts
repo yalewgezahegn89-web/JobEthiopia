@@ -992,4 +992,215 @@ describe("ssrfFetch redirect hostname allowlist", () => {
     ).rejects.toThrow(SsrfError);
     expect(mocks.mockRequest).not.toHaveBeenCalled();
   });
+
+  it("rejects initial HTTP URL when httpsOnly is set (Node transport)", async () => {
+    setupHttpMock(200);
+    await expect(
+      ssrfFetch("http://jobs.unicef.org/start", {
+        isAllowedHostname: (h: string) => h === "jobs.unicef.org",
+        httpsOnly: true,
+      }),
+    ).rejects.toThrow(/https/);
+    expect(mocks.mockRequest).not.toHaveBeenCalled();
+  });
+
+  it("rejects HTTPS-to-HTTP redirect when httpsOnly is set (Node transport)", async () => {
+    mocks.mockResolve4.mockImplementation((h: string, cb: (err: Error | null, addrs?: string[]) => void) => {
+      if (h === "jobs.unicef.org") cb(null, ["8.8.8.8"]);
+      else cb(new Error("ENOTFOUND"));
+    });
+    setupRedirectThen(302, "http://jobs.unicef.org/insecure", 200);
+    await expect(
+      ssrfFetch("https://jobs.unicef.org/start", {
+        isAllowedHostname: (h: string) => h === "jobs.unicef.org",
+        httpsOnly: true,
+      }),
+    ).rejects.toThrow(/https/);
+    expect(mocks.mockRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it("allows same-host HTTPS redirect when httpsOnly is set (Node transport)", async () => {
+    mocks.mockResolve4.mockImplementation((h: string, cb: (err: Error | null, addrs?: string[]) => void) => {
+      if (h === "jobs.unicef.org") cb(null, ["8.8.8.8"]);
+      else cb(new Error("ENOTFOUND"));
+    });
+    setupRedirectThen(302, "https://jobs.unicef.org/final", 200);
+    const result = await ssrfFetch("https://jobs.unicef.org/start", {
+      isAllowedHostname: (h: string) => h === "jobs.unicef.org",
+      httpsOnly: true,
+    });
+    expect(result.ok).toBe(true);
+  });
+});
+
+describe("ssrfFetch Cloudflare transport", () => {
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    vi.stubGlobal("navigator", { userAgent: "Cloudflare-Workers" });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    globalThis.fetch = originalFetch;
+  });
+
+  it("fails closed when hostname allowlist is missing", async () => {
+    const fetchMock = vi.fn();
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    await expect(ssrfFetch("https://jobs.unicef.org/sitemap.xml")).rejects.toThrow(/hostname allowlist/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("uses global fetch (no node:http lookup) and returns body when maxBytes set", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } }),
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const result = await ssrfFetch("https://jobs.unicef.org/sitemap.xml", {
+      maxBytes: 1024,
+      isAllowedHostname: (h: string) => h === "jobs.unicef.org",
+      headers: { "user-agent": "JobEthiopiaBot/1.0" },
+    });
+
+    expect(result).toEqual({ ok: true, status: 200, text: JSON.stringify({ ok: true }) });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("https://jobs.unicef.org/sitemap.xml");
+    expect(init.redirect).toBe("manual");
+    expect((init.headers as Record<string, string>)["user-agent"]).toBe("JobEthiopiaBot/1.0");
+    expect(mocks.mockRequest).not.toHaveBeenCalled();
+  });
+
+  it("enforces exact-host redirect allowlist and blocks cross-host redirect", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: "https://evil.example/next" } }))
+      .mockResolvedValueOnce(new Response("ok", { status: 200 }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    await expect(
+      ssrfFetch("https://jobs.unicef.org/start", {
+        isAllowedHostname: (h: string) => h === "jobs.unicef.org",
+        maxBytes: 100,
+      }),
+    ).rejects.toThrow(/allowlist/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("follows same-host redirects manually and preserves same-origin credentials/body", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: "https://jobs.unicef.org/final" } }))
+      .mockResolvedValueOnce(new Response("done", { status: 200 }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const result = await ssrfFetch("https://jobs.unicef.org/start", {
+      isAllowedHostname: (h: string) => h === "jobs.unicef.org",
+      maxBytes: 100,
+      headers: { Authorization: "Bearer secret" },
+      body: "a=1",
+      method: "POST",
+    });
+    expect(result.ok).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const secondInit = fetchMock.mock.calls[1][1] as RequestInit;
+    expect(secondInit.headers).toEqual({ Authorization: "Bearer secret" });
+    expect(secondInit.body).toBe("a=1");
+  });
+
+  it("strips credentials/body when redirect changes origin even if host is allowlisted", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: "http://jobs.unicef.org:8080/final" } }))
+      .mockResolvedValueOnce(new Response("done", { status: 200 }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const result = await ssrfFetch("https://jobs.unicef.org/start", {
+      isAllowedHostname: (h: string) => h === "jobs.unicef.org",
+      maxBytes: 100,
+      headers: { Authorization: "Bearer secret" },
+      body: "a=1",
+      method: "POST",
+    });
+    expect(result.ok).toBe(true);
+    const secondInit = fetchMock.mock.calls[1][1] as RequestInit;
+    expect(secondInit.headers).toBeUndefined();
+    expect(secondInit.body).toBeUndefined();
+  });
+
+  it("rejects unsafe scheme redirects", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: "file:///etc/passwd" } }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    await expect(
+      ssrfFetch("https://jobs.unicef.org/start", {
+        isAllowedHostname: (h: string) => h === "jobs.unicef.org",
+      }),
+    ).rejects.toThrow(SsrfError);
+  });
+
+  it("enforces httpsOnly when requested (initial HTTP URL rejected)", async () => {
+    const fetchMock = vi.fn();
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    await expect(
+      ssrfFetch("http://graph.facebook.com/me", {
+        isAllowedHostname: (h: string) => h === "graph.facebook.com",
+        httpsOnly: true,
+      }),
+    ).rejects.toThrow(/https/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects HTTPS-to-HTTP redirect when httpsOnly is set", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: "http://jobs.unicef.org/insecure" } }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    await expect(
+      ssrfFetch("https://jobs.unicef.org/start", {
+        isAllowedHostname: (h: string) => h === "jobs.unicef.org",
+        httpsOnly: true,
+      }),
+    ).rejects.toThrow(/https/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("allows same-host HTTPS redirect when httpsOnly is set", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: "https://jobs.unicef.org/final" } }))
+      .mockResolvedValueOnce(new Response("ok", { status: 200 }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const result = await ssrfFetch("https://jobs.unicef.org/start", {
+      isAllowedHostname: (h: string) => h === "jobs.unicef.org",
+      httpsOnly: true,
+      maxBytes: 100,
+    });
+    expect(result.ok).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("enforces response size limit", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response("1234567890", { status: 200 }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    await expect(
+      ssrfFetch("https://jobs.unicef.org/big", {
+        isAllowedHostname: (h: string) => h === "jobs.unicef.org",
+        maxBytes: 5,
+      }),
+    ).rejects.toThrow(/exceeded/);
+  });
+
+  it("returns non-ok for HTTP errors and does not use node request", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response("nope", { status: 500 }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const result = await ssrfFetch("https://jobs.unicef.org/x", {
+      isAllowedHostname: (h: string) => h === "jobs.unicef.org",
+      maxBytes: 100,
+    });
+    expect(result.ok).toBe(false);
+    expect(result.status).toBe(500);
+    expect(result.text).toBe("nope");
+    expect(mocks.mockRequest).not.toHaveBeenCalled();
+  });
 });

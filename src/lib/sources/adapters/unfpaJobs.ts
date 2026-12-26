@@ -97,7 +97,12 @@ async function fetchJson(url: string): Promise<
 
   let response;
   try {
-    response = await ssrfFetch(url, { method: "GET", maxBytes: MAX_BYTES });
+    response = await ssrfFetch(url, {
+      method: "GET",
+      maxBytes: MAX_BYTES,
+      httpsOnly: true,
+      isAllowedHostname: isAllowedUnfpaRequestHost,
+    });
   } catch (err: unknown) {
     return { ok: false, error: errorMessage(err) };
   }
