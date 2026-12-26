@@ -1,4 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+
+const mockGetCloudflareContext = vi.fn();
+vi.mock("@opennextjs/cloudflare", () => ({
+  getCloudflareContext: (...args: unknown[]) => mockGetCloudflareContext(...args),
+}));
+
 import {
   checkInternalRouteKey,
   INTERNAL_AUTH_HEADER,
@@ -18,6 +24,11 @@ function makeRequest(key?: string): Request {
 }
 
 beforeEach(() => {
+  vi.clearAllMocks();
+  // Default: no Cloudflare request context (Node/tests) -> fallback to process.env.
+  mockGetCloudflareContext.mockImplementation(() => {
+    throw new Error("no cloudflare context");
+  });
   vi.stubEnv(INTERNAL_AUTH_FALLBACK_ENV, SHARED_KEY);
 });
 
@@ -163,5 +174,160 @@ describe("checkInternalRouteKey", () => {
     } finally {
       vi.restoreAllMocks();
     }
+  });
+
+  describe("Cloudflare runtime env binding resolution", () => {
+    it("prefers Cloudflare dedicated binding over a different process.env value", async () => {
+      vi.stubEnv("INTERNAL_INGESTION_API_KEY", "stale-process-key");
+      mockGetCloudflareContext.mockReturnValue({
+        env: { INTERNAL_INGESTION_API_KEY: "live-cloudflare-key" },
+        ctx: {},
+        cf: undefined,
+      });
+
+      const good = await checkInternalRouteKey(makeRequest("live-cloudflare-key"), {
+        route: ROUTE,
+        keyEnvVar: "INTERNAL_INGESTION_API_KEY",
+      });
+      expect(good).toEqual({ ok: true });
+    });
+
+    it("rejects a stale process.env value when a different Cloudflare binding exists", async () => {
+      vi.stubEnv("INTERNAL_INGESTION_API_KEY", "stale-process-key");
+      mockGetCloudflareContext.mockReturnValue({
+        env: { INTERNAL_INGESTION_API_KEY: "live-cloudflare-key" },
+        ctx: {},
+        cf: undefined,
+      });
+
+      const bad = await checkInternalRouteKey(makeRequest("stale-process-key"), {
+        route: ROUTE,
+        keyEnvVar: "INTERNAL_INGESTION_API_KEY",
+      });
+      expect(bad).toEqual({ ok: false, status: 401, message: "Unauthorized" });
+    });
+
+    it("uses Cloudflare MAINTENANCE_API_KEY as fallback when no dedicated key is configured", async () => {
+      vi.stubEnv(INTERNAL_AUTH_FALLBACK_ENV, "stale-shared-process-key");
+      mockGetCloudflareContext.mockReturnValue({
+        env: { MAINTENANCE_API_KEY: "live-shared-cloudflare-key" },
+        ctx: {},
+        cf: undefined,
+      });
+
+      const good = await checkInternalRouteKey(makeRequest("live-shared-cloudflare-key"), {
+        route: ROUTE,
+        keyEnvVar: "INTERNAL_INGESTION_API_KEY",
+      });
+      expect(good).toEqual({ ok: true });
+
+      const stale = await checkInternalRouteKey(makeRequest("stale-shared-process-key"), {
+        route: ROUTE,
+        keyEnvVar: "INTERNAL_INGESTION_API_KEY",
+      });
+      expect(stale).toEqual({ ok: false, status: 401, message: "Unauthorized" });
+    });
+
+    it("falls back to process.env when getCloudflareContext() throws", async () => {
+      mockGetCloudflareContext.mockImplementation(() => {
+        throw new Error("no cloudflare context");
+      });
+      vi.stubEnv("INTERNAL_INGESTION_API_KEY", "process-only-key");
+
+      const result = await checkInternalRouteKey(makeRequest("process-only-key"), {
+        route: ROUTE,
+        keyEnvVar: "INTERNAL_INGESTION_API_KEY",
+      });
+      expect(result).toEqual({ ok: true });
+    });
+
+    it("falls back to process.env when a Cloudflare binding is missing or non-string", async () => {
+      vi.stubEnv("INTERNAL_INGESTION_API_KEY", "process-fallback-key");
+      mockGetCloudflareContext.mockReturnValue({
+        env: { INTERNAL_INGESTION_API_KEY: 12345 },
+        ctx: {},
+        cf: undefined,
+      });
+
+      const nonString = await checkInternalRouteKey(makeRequest("process-fallback-key"), {
+        route: ROUTE,
+        keyEnvVar: "INTERNAL_INGESTION_API_KEY",
+      });
+      expect(nonString).toEqual({ ok: true });
+
+      mockGetCloudflareContext.mockReturnValue({
+        env: {},
+        ctx: {},
+        cf: undefined,
+      });
+
+      const missing = await checkInternalRouteKey(makeRequest("process-fallback-key"), {
+        route: ROUTE,
+        keyEnvVar: "INTERNAL_INGESTION_API_KEY",
+      });
+      expect(missing).toEqual({ ok: true });
+    });
+
+    it("treats a blank/whitespace Cloudflare dedicated key as unset and allows configured fallback key", async () => {
+      vi.stubEnv(INTERNAL_AUTH_FALLBACK_ENV, "stale-process-fallback");
+      mockGetCloudflareContext.mockReturnValue({
+        env: {
+          INTERNAL_INGESTION_API_KEY: "   ",
+          MAINTENANCE_API_KEY: "live-cloudflare-fallback",
+        },
+        ctx: {},
+        cf: undefined,
+      });
+
+      const result = await checkInternalRouteKey(makeRequest("live-cloudflare-fallback"), {
+        route: ROUTE,
+        keyEnvVar: "INTERNAL_INGESTION_API_KEY",
+      });
+      expect(result).toEqual({ ok: true });
+
+      const staleFallback = await checkInternalRouteKey(makeRequest("stale-process-fallback"), {
+        route: ROUTE,
+        keyEnvVar: "INTERNAL_INGESTION_API_KEY",
+      });
+      expect(staleFallback).toEqual({ ok: false, status: 401, message: "Unauthorized" });
+    });
+
+    it("keeps constant-time mismatch/missing-key/error behavior with Cloudflare bindings", async () => {
+      mockGetCloudflareContext.mockReturnValue({
+        env: { INTERNAL_INGESTION_API_KEY: "live-cloudflare-key" },
+        ctx: {},
+        cf: undefined,
+      });
+
+      const missing = await checkInternalRouteKey(makeRequest(undefined), {
+        route: ROUTE,
+        keyEnvVar: "INTERNAL_INGESTION_API_KEY",
+      });
+      expect(missing).toEqual({ ok: false, status: 401, message: "Unauthorized" });
+
+      const wrong = await checkInternalRouteKey(makeRequest("wrong-key"), {
+        route: ROUTE,
+        keyEnvVar: "INTERNAL_INGESTION_API_KEY",
+      });
+      expect(wrong).toEqual({ ok: false, status: 401, message: "Unauthorized" });
+
+      const wrongLength = await checkInternalRouteKey(makeRequest("x"), {
+        route: ROUTE,
+        keyEnvVar: "INTERNAL_INGESTION_API_KEY",
+      });
+      expect(wrongLength).toEqual({ ok: false, status: 401, message: "Unauthorized" });
+
+      mockGetCloudflareContext.mockReturnValue({ env: {}, ctx: {}, cf: undefined });
+      vi.stubEnv(INTERNAL_AUTH_FALLBACK_ENV, "");
+      const configMissing = await checkInternalRouteKey(makeRequest("any-key"), {
+        route: ROUTE,
+        keyEnvVar: "INTERNAL_INGESTION_API_KEY",
+      });
+      expect(configMissing).toEqual({
+        ok: false,
+        status: 500,
+        message: "Server configuration error",
+      });
+    });
   });
 });

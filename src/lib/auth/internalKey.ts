@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { logWarn } from "@/lib/observability/logger";
 import { getRequestId } from "@/lib/observability/requestId";
 
@@ -48,6 +49,24 @@ function constantTimeEqual(a: string, b: string): boolean {
   return timingSafeEqual(bufA, bufB);
 }
 
+function readEnvValue(name: string): string | undefined {
+  // Prefer the live per-request Cloudflare Worker binding when available.
+  // This avoids OpenNext's one-time process.env population and reads the
+  // actual binding for the active request/isolate.
+  try {
+    const { env } = getCloudflareContext();
+    const value = (env as unknown as Record<string, unknown>)[name];
+    // A present string binding is authoritative (including blank/whitespace);
+    // do not fall back to a potentially stale process.env value.
+    if (typeof value === "string") return value;
+  } catch {
+    // No Cloudflare request context (Node/tests/local non-CF runtime).
+  }
+
+  const value = process.env[name];
+  return typeof value === "string" ? value : undefined;
+}
+
 export async function checkInternalRouteKey(
   request: Request,
   options: InternalKeyCheckOptions,
@@ -74,9 +93,9 @@ export async function checkInternalRouteKey(
   // adopt per-route keys without redeploying every route at once. A blank
   // request key is never accepted because it can never equal a configured key.
   const dedicatedKey = options.keyEnvVar
-    ? process.env[options.keyEnvVar]?.trim()
+    ? readEnvValue(options.keyEnvVar)?.trim()
     : undefined;
-  const fallbackKey = process.env[INTERNAL_AUTH_FALLBACK_ENV]?.trim();
+  const fallbackKey = readEnvValue(INTERNAL_AUTH_FALLBACK_ENV)?.trim();
   const configuredKey = dedicatedKey ? dedicatedKey : fallbackKey;
 
   if (!configuredKey) {
