@@ -70,6 +70,25 @@ ${urls
   .join("\n")}
 </urlset>`;
 
+const allowAllRobots = `User-agent: *\nAllow: /\n`;
+const actualUnicefRobots = `# unicef Careers Robots Txt
+
+User-agent: bedrockbot
+Disallow: /
+
+User-agent: *
+Disallow: /v1/candidate_details
+Disallow: /me/
+Disallow: /api/
+Disallow: /pages/*/blocks/
+Disallow: /jobs/search?query=
+Disallow: /jobs/search?*&query=
+
+Crawl-delay: 5
+
+Sitemap: https://jobs.unicef.org/sitemap.xml
+`;
+
 const jobHtml = (overrides: Record<string, unknown> = {}) => {
   const jsonLd = {
     "@context": "https://schema.org/",
@@ -220,6 +239,7 @@ describe("UnicefJobsAdapter", () => {
     mocks.getDb.mockResolvedValue(db);
 
     mocks.ssrfFetch.mockImplementation(async (url: string) => {
+      if (url === "https://jobs.unicef.org/robots.txt") return okText(actualUnicefRobots);
       if (url === "https://jobs.unicef.org/sitemap.xml") return okText(sitemap);
       if (url.endsWith("/jobs/a-job")) return okText(jobHtml({ title: "A Job" }));
       if (url.endsWith("/jobs/b-job")) return okText(jobHtml({ title: "B Job", identifier: { "@type": "PropertyValue", name: "Requisition ID", value: "999" } }));
@@ -268,8 +288,9 @@ describe("UnicefJobsAdapter", () => {
     mocks.getDb.mockResolvedValue(db);
 
     mocks.ssrfFetch.mockImplementation(async (url: string) => {
+      if (url.endsWith("/robots.txt")) return okText(allowAllRobots);
       if (url.includes("sitemap")) return okText(sitemap);
-      if (url.endsWith("/jobs/bad-job")) return { ok: false, status: 202, text: "" };
+      if (url.endsWith("/jobs/bad-job")) return { ok: true, status: 202, text: "" };
       if (url.endsWith("/jobs/good-job")) return okText(jobHtml({ title: "Good Job" }));
       return { ok: false, status: 404, text: "" };
     });
@@ -325,6 +346,7 @@ describe("UnicefJobsAdapter", () => {
     };
     mocks.getDb.mockResolvedValue(db);
     mocks.ssrfFetch.mockImplementation(async (url: string) => {
+      if (url.endsWith("/robots.txt")) return okText(allowAllRobots);
       if (url.includes("sitemap")) return okText(sitemap);
       return okText(jobHtml());
     });
@@ -342,11 +364,213 @@ describe("UnicefJobsAdapter", () => {
     };
     mocks.getDb.mockResolvedValue(db);
     mocks.ssrfFetch.mockImplementation(async (url: string) => {
+      if (url.endsWith("/robots.txt")) return okText(allowAllRobots);
       if (url.includes("sitemap")) return okText(sitemap);
       return okText(jobHtml({ validThrough: "not-a-date" }));
     });
     const res = await new UnicefJobsAdapter({ now: () => new Date("2026-01-01T00:00:00Z"), crawlDelayMs: 0, sleep: async () => {} }).fetchJobs("source-unicef");
     expect(res.success).toBe(true);
     if (res.success) expect(res.jobs[0].deadline).toBeNull();
+  });
+
+  it("rejects HTTP 202/204/206 detail responses and advances cursor (retry in later cycle)", async () => {
+    const sitemap = sitemapXml([
+      { loc: "https://jobs.unicef.org/jobs/a-202" },
+      { loc: "https://jobs.unicef.org/jobs/b-204" },
+      { loc: "https://jobs.unicef.org/jobs/c-206" },
+    ]);
+    const saved: Array<{ ingestionCursor?: unknown }> = [];
+    const db = {
+      query: { sources: { findFirst: vi.fn().mockResolvedValueOnce(mocks.source).mockResolvedValueOnce({ id: "source-unicef", ingestionCursor: null }) } },
+      update: vi.fn(() => ({ set: vi.fn((v: { ingestionCursor?: unknown }) => { saved.push(v); return { where: vi.fn(() => ({ returning: vi.fn().mockResolvedValue([{ id: "source-unicef", ingestionCursor: v.ingestionCursor }]) })) }; }) })),
+    };
+    mocks.getDb.mockResolvedValue(db);
+    mocks.ssrfFetch.mockImplementation(async (url: string) => {
+      if (url.endsWith("/robots.txt")) return okText(allowAllRobots);
+      if (url.includes("sitemap")) return okText(sitemap);
+      if (url.endsWith("/jobs/a-202")) return { ok: true, status: 202, text: "pending" };
+      if (url.endsWith("/jobs/b-204")) return { ok: true, status: 204, text: "" };
+      if (url.endsWith("/jobs/c-206")) return { ok: true, status: 206, text: "partial" };
+      return { ok: false, status: 404, text: "" };
+    });
+    const res = await new UnicefJobsAdapter({ now: () => new Date("2026-01-01T00:00:00Z"), crawlDelayMs: 0, sleep: async () => {} }).fetchJobs("source-unicef");
+    expect(res.success).toBe(true);
+    if (res.success) expect(res.jobs).toHaveLength(0);
+    const cursor = saved[saved.length - 1]?.ingestionCursor as {
+      nextAfterUrl: string | null;
+      cycle: number;
+      failures: Record<string, { attempts: number; lastCycle: number; lastAt: string; reason: string }>;
+    };
+    expect(cursor.nextAfterUrl).toBe("https://jobs.unicef.org/jobs/c-206");
+    expect(cursor.failures["https://jobs.unicef.org/jobs/a-202"].reason).toContain("202");
+    expect(cursor.failures["https://jobs.unicef.org/jobs/b-204"].reason).toContain("204");
+    expect(cursor.failures["https://jobs.unicef.org/jobs/c-206"].reason).toContain("206");
+    // Batch wrapped to a new cycle; failure was recorded in previous cycle, so it is eligible now.
+    expect(cursor.cycle).toBe(1);
+    expect(cursor.failures["https://jobs.unicef.org/jobs/a-202"].lastCycle).toBe(0);
+    expect(shouldRetryFailedUrl(cursor.failures["https://jobs.unicef.org/jobs/a-202"], cursor.cycle)).toBe(true);
+  });
+
+  it("does not fetch sitemap/detail when robots.txt disallows and fails closed on robots 5xx/network errors", async () => {
+    const db = {
+      query: { sources: { findFirst: vi.fn().mockResolvedValueOnce(mocks.source).mockResolvedValueOnce({ id: "source-unicef", ingestionCursor: null }) } },
+      update: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn(() => ({ returning: vi.fn().mockResolvedValue([{ id: "source-unicef" }]) })) })) })),
+    };
+    mocks.getDb.mockResolvedValue(db);
+    mocks.ssrfFetch.mockImplementation(async (url: string) => {
+      if (url.endsWith("/robots.txt")) return { ok: false, status: 503, text: "" };
+      if (url.includes("sitemap")) return okText(sitemapXml([{ loc: "https://jobs.unicef.org/jobs/a-job" }]));
+      return okText(jobHtml());
+    });
+    const res = await new UnicefJobsAdapter({ now: () => new Date("2026-01-01T00:00:00Z"), crawlDelayMs: 0, sleep: async () => {} }).fetchJobs("source-unicef");
+    expect(res.success).toBe(false);
+    if (!res.success) expect(res.error).toContain("robots");
+    // Only robots was fetched
+    expect(mocks.ssrfFetch).toHaveBeenCalledTimes(1);
+    expect(mocks.ssrfFetch.mock.calls[0][0]).toContain("/robots.txt");
+  });
+
+  it("fails closed when robots.txt fetch has network error", async () => {
+    const db = {
+      query: { sources: { findFirst: vi.fn().mockResolvedValueOnce(mocks.source).mockResolvedValueOnce({ id: "source-unicef", ingestionCursor: null }) } },
+      update: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn(() => ({ returning: vi.fn().mockResolvedValue([{ id: "source-unicef" }]) })) })) })),
+    };
+    mocks.getDb.mockResolvedValue(db);
+    mocks.ssrfFetch.mockImplementation(async (url: string) => {
+      if (url.endsWith("/robots.txt")) throw new Error("timeout");
+      return okText(sitemapXml([]));
+    });
+    const res = await new UnicefJobsAdapter({ now: () => new Date("2026-01-01T00:00:00Z"), crawlDelayMs: 0, sleep: async () => {} }).fetchJobs("source-unicef");
+    expect(res.success).toBe(false);
+    expect(mocks.ssrfFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("treats missing robots.txt (404) as unrestricted per RFC 9309", async () => {
+    const sitemap = sitemapXml([{ loc: "https://jobs.unicef.org/jobs/a-job" }]);
+    const db = {
+      query: { sources: { findFirst: vi.fn().mockResolvedValueOnce(mocks.source).mockResolvedValueOnce({ id: "source-unicef", ingestionCursor: null }) } },
+      update: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn(() => ({ returning: vi.fn().mockResolvedValue([{ id: "source-unicef" }]) })) })) })),
+    };
+    mocks.getDb.mockResolvedValue(db);
+    mocks.ssrfFetch.mockImplementation(async (url: string) => {
+      if (url.endsWith("/robots.txt")) return { ok: false, status: 404, text: "not found" };
+      if (url.includes("sitemap")) return okText(sitemap);
+      return okText(jobHtml());
+    });
+    const res = await new UnicefJobsAdapter({ now: () => new Date("2026-01-01T00:00:00Z"), crawlDelayMs: 0, sleep: async () => {} }).fetchJobs("source-unicef");
+    expect(res.success).toBe(true);
+    if (res.success) expect(res.jobs).toHaveLength(1);
+  });
+
+  it("skips disallowed detail URL (robots) without fetching it and advances cursor", async () => {
+    const robots = `User-agent: *\nDisallow: /jobs/blocked\n`;
+    const sitemap = sitemapXml([
+      { loc: "https://jobs.unicef.org/jobs/blocked-job" },
+      { loc: "https://jobs.unicef.org/jobs/ok-job" },
+    ]);
+    const saved: Array<{ ingestionCursor?: unknown }> = [];
+    const db = {
+      query: { sources: { findFirst: vi.fn().mockResolvedValueOnce(mocks.source).mockResolvedValueOnce({ id: "source-unicef", ingestionCursor: null }) } },
+      update: vi.fn(() => ({ set: vi.fn((v: { ingestionCursor?: unknown }) => { saved.push(v); return { where: vi.fn(() => ({ returning: vi.fn().mockResolvedValue([{ id: "source-unicef", ingestionCursor: v.ingestionCursor }]) })) }; }) })),
+    };
+    mocks.getDb.mockResolvedValue(db);
+    mocks.ssrfFetch.mockImplementation(async (url: string) => {
+      if (url.endsWith("/robots.txt")) return okText(robots);
+      if (url.includes("sitemap")) return okText(sitemap);
+      if (url.endsWith("/jobs/blocked-job")) throw new Error("should not fetch disallowed URL");
+      if (url.endsWith("/jobs/ok-job")) return okText(jobHtml({ title: "OK Job" }));
+      return { ok: false, status: 404, text: "" };
+    });
+    const res = await new UnicefJobsAdapter({ now: () => new Date("2026-01-01T00:00:00Z"), crawlDelayMs: 0, sleep: async () => {} }).fetchJobs("source-unicef");
+    expect(res.success).toBe(true);
+    if (res.success) expect(res.jobs.map(j => j.title)).toEqual(["OK Job"]);
+    const cursor = saved[saved.length - 1]?.ingestionCursor as {
+      failures: Record<string, { reason: string }>;
+    };
+    expect(cursor.failures["https://jobs.unicef.org/jobs/blocked-job"].reason).toContain("disallowed_by_robots");
+  });
+
+  it("enforces crawl-delay larger than 5 seconds from robots", async () => {
+    const robots = `User-agent: *\nAllow: /\nCrawl-delay: 7\n`;
+    const sitemap = sitemapXml([
+      { loc: "https://jobs.unicef.org/jobs/a-job" },
+      { loc: "https://jobs.unicef.org/jobs/b-job" },
+    ]);
+    const db = {
+      query: { sources: { findFirst: vi.fn().mockResolvedValueOnce(mocks.source).mockResolvedValueOnce({ id: "source-unicef", ingestionCursor: null }) } },
+      update: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn(() => ({ returning: vi.fn().mockResolvedValue([{ id: "source-unicef" }]) })) })) })),
+    };
+    mocks.getDb.mockResolvedValue(db);
+    mocks.ssrfFetch.mockImplementation(async (url: string) => {
+      if (url.endsWith("/robots.txt")) return okText(robots);
+      if (url.includes("sitemap")) return okText(sitemap);
+      return okText(jobHtml());
+    });
+    const sleeps: number[] = [];
+    const res = await new UnicefJobsAdapter({ now: () => new Date("2026-01-01T00:00:00Z"), crawlDelayMs: 5000, sleep: async (ms) => { sleeps.push(ms); } }).fetchJobs("source-unicef");
+    expect(res.success).toBe(true);
+    expect(sleeps).toEqual([7000]);
+  });
+
+  it("uses existing 5-second minimum delay when robots has no crawl-delay", async () => {
+    const robots = `User-agent: *\nAllow: /\n`;
+    const sitemap = sitemapXml([
+      { loc: "https://jobs.unicef.org/jobs/a-job" },
+      { loc: "https://jobs.unicef.org/jobs/b-job" },
+    ]);
+    const db = {
+      query: { sources: { findFirst: vi.fn().mockResolvedValueOnce(mocks.source).mockResolvedValueOnce({ id: "source-unicef", ingestionCursor: null }) } },
+      update: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn(() => ({ returning: vi.fn().mockResolvedValue([{ id: "source-unicef" }]) })) })) })),
+    };
+    mocks.getDb.mockResolvedValue(db);
+    mocks.ssrfFetch.mockImplementation(async (url: string) => {
+      if (url.endsWith("/robots.txt")) return okText(robots);
+      if (url.includes("sitemap")) return okText(sitemap);
+      return okText(jobHtml());
+    });
+    const sleeps: number[] = [];
+    await new UnicefJobsAdapter({ now: () => new Date("2026-01-01T00:00:00Z"), crawlDelayMs: 0, sleep: async (ms) => { sleeps.push(ms); } }).fetchJobs("source-unicef");
+    expect(sleeps).toEqual([5000]);
+  });
+
+  it("rejects cross-host redirect by passing UNICEF hostname allowlist to ssrfFetch", async () => {
+    const sitemap = sitemapXml([{ loc: "https://jobs.unicef.org/jobs/a-job" }]);
+    const db = {
+      query: { sources: { findFirst: vi.fn().mockResolvedValueOnce(mocks.source).mockResolvedValueOnce({ id: "source-unicef", ingestionCursor: null }) } },
+      update: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn(() => ({ returning: vi.fn().mockResolvedValue([{ id: "source-unicef" }]) })) })) })),
+    };
+    mocks.getDb.mockResolvedValue(db);
+    mocks.ssrfFetch.mockImplementation(async (url: string, opts?: { isAllowedHostname?: (h: string) => boolean; headers?: Record<string, string> }) => {
+      if (url.endsWith("/robots.txt")) return okText(actualUnicefRobots);
+      if (url.includes("sitemap")) {
+        // simulate ssrfFetch enforcing allowlist on redirect target by throwing
+        expect(opts?.isAllowedHostname?.("jobs.unicef.org")).toBe(true);
+        expect(opts?.isAllowedHostname?.("evil.example")).toBe(false);
+        return okText(sitemap);
+      }
+      expect(opts?.isAllowedHostname?.("jobs.unicef.org")).toBe(true);
+      expect(opts?.headers?.["user-agent"]).toContain("JobEthiopiaBot/1.0");
+      return okText(jobHtml());
+    });
+    const res = await new UnicefJobsAdapter({ now: () => new Date("2026-01-01T00:00:00Z"), crawlDelayMs: 0, sleep: async () => {} }).fetchJobs("source-unicef");
+    expect(res.success).toBe(true);
+  });
+
+  it("disallowed sitemap URL fails closed before sitemap fetch", async () => {
+    const robots = `User-agent: *\nDisallow: /sitemap.xml\n`;
+    const db = {
+      query: { sources: { findFirst: vi.fn().mockResolvedValueOnce(mocks.source).mockResolvedValueOnce({ id: "source-unicef", ingestionCursor: null }) } },
+      update: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn(() => ({ returning: vi.fn().mockResolvedValue([{ id: "source-unicef" }]) })) })) })),
+    };
+    mocks.getDb.mockResolvedValue(db);
+    mocks.ssrfFetch.mockImplementation(async (url: string) => {
+      if (url.endsWith("/robots.txt")) return okText(robots);
+      if (url.includes("sitemap.xml")) throw new Error("should not fetch disallowed sitemap");
+      return { ok: false, status: 404, text: "" };
+    });
+    const res = await new UnicefJobsAdapter({ now: () => new Date("2026-01-01T00:00:00Z"), crawlDelayMs: 0, sleep: async () => {} }).fetchJobs("source-unicef");
+    expect(res.success).toBe(false);
+    if (!res.success) expect(res.error).toContain("disallowed");
+    expect(mocks.ssrfFetch).toHaveBeenCalledTimes(1);
   });
 });

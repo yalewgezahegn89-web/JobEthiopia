@@ -239,6 +239,18 @@ function resolveLocation(location: string, base: URL): URL {
   }
 }
 
+function assertAllowedHostname(
+  url: URL,
+  isAllowedHostname?: (hostname: string) => boolean,
+): void {
+  if (!isAllowedHostname) return;
+  if (!isAllowedHostname(url.hostname)) {
+    throw new SsrfError(
+      `Blocked redirect/URL hostname "${url.hostname}" by allowlist`,
+    );
+  }
+}
+
 export interface SsrfFetchOptions {
   method?: string;
   /**
@@ -260,6 +272,12 @@ export interface SsrfFetchOptions {
    * like the headers above, and never to a cross-origin redirect target.
    */
   body?: string;
+  /**
+   * Optional hostname allowlist check applied to the initial URL and every
+   * redirect destination. When provided, a destination whose hostname is not
+   * allowed is rejected before DNS resolution/connection.
+   */
+  isAllowedHostname?: (hostname: string) => boolean;
 }
 
 function sanitizeHeaders(
@@ -286,6 +304,7 @@ export async function ssrfFetch(
   options: SsrfFetchOptions = {},
 ): Promise<SsrfFetchResult> {
   const parsed = validateScheme(rawUrl);
+  assertAllowedHostname(parsed, options.isAllowedHostname);
   const method = (options.method ?? "GET").toUpperCase();
   const requestHeaders = sanitizeHeaders(options.headers);
 
@@ -336,6 +355,7 @@ export async function ssrfFetch(
 
         const redirectUrl = resolveLocation(result.headers.location, currentUrl);
         validateScheme(redirectUrl.toString());
+        assertAllowedHostname(redirectUrl, options.isAllowedHostname);
         validatedAddresses = await resolveAndValidateIp(redirectUrl.hostname);
         assertWithinBudget(deadline);
         currentUrl = redirectUrl;

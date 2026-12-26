@@ -13,12 +13,21 @@ import {
   isAllowedUnicefHost,
   isAllowedUnicefRequestHost,
 } from "../providers/unicef";
+import {
+  evaluateRobots,
+  getMaxRobotsBytes,
+  parseRobotsTxt,
+  robotsStatusDecision,
+  type ParsedRobots,
+} from "./unicefRobots";
 
 const MAX_SITEMAP_BYTES = 2 * 1024 * 1024;
 const MAX_DETAIL_BYTES = 2 * 1024 * 1024;
 const MAX_DETAIL_FETCHES_PER_RUN = 10;
 const MAX_FAILURE_ENTRIES = 200;
 const LEASE_MS = 10 * 60 * 1000;
+const UNICEF_USER_AGENT = "JobEthiopiaBot/1.0 (+https://jobethiopia.et)";
+const UNICEF_ROBOTS_URL = "https://jobs.unicef.org/robots.txt";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -281,18 +290,69 @@ async function fetchText(url: string, maxBytes: number): Promise<
   }
   let response;
   try {
-    response = await ssrfFetch(url, { method: "GET", maxBytes });
+    response = await ssrfFetch(url, {
+      method: "GET",
+      maxBytes,
+      headers: { "user-agent": UNICEF_USER_AGENT, accept: "text/plain,text/xml,text/html,application/xhtml+xml,*/*;q=0.8" },
+      isAllowedHostname: isAllowedUnicefRequestHost,
+    });
   } catch (err: unknown) {
     return { ok: false, status: null, error: errorMessage(err) };
   }
-  if (!response.ok) {
+
+  // Only an explicit HTTP 200 is acceptable for sitemap/detail parsing.
+  // Reject 202/204/206 and any unexpected redirect/final 3xx response.
+  if (response.status !== 200) {
     return {
       ok: false,
       status: response.status,
       error: `HTTP ${response.status}`,
     };
   }
+
   return { ok: true, status: response.status, text: response.text ?? "" };
+}
+
+type RobotsPolicy =
+  | { ok: true; robots: ParsedRobots; crawlDelaySeconds: number | null }
+  | { ok: false; error: string };
+
+async function loadUnicefRobotsPolicy(): Promise<RobotsPolicy> {
+  let response;
+  try {
+    response = await ssrfFetch(UNICEF_ROBOTS_URL, {
+      method: "GET",
+      maxBytes: getMaxRobotsBytes(),
+      headers: { "user-agent": UNICEF_USER_AGENT, accept: "text/plain,*/*;q=0.8" },
+      isAllowedHostname: isAllowedUnicefRequestHost,
+    });
+  } catch (err: unknown) {
+    // Fail closed on network/timeout/DNS/SSRF errors.
+    return { ok: false, error: `robots_fetch_failed:${errorMessage(err)}` };
+  }
+
+  const decision = robotsStatusDecision(response.status);
+  if (decision === "deny") {
+    return { ok: false, error: `robots_unavailable_http_${response.status}` };
+  }
+  if (decision === "allow") {
+    return { ok: true, robots: { groups: [] }, crawlDelaySeconds: null };
+  }
+
+  // parse (2xx)
+  if (response.status !== 200) {
+    // Unexpected 2xx (e.g. 202/204/206) - fail closed for safety.
+    return { ok: false, error: `robots_unexpected_http_${response.status}` };
+  }
+
+  const robots = parseRobotsTxt(response.text ?? "");
+  const probe = evaluateRobots(robots, "JobEthiopiaBot", UNICEF_SITEMAP_URL);
+  return { ok: true, robots, crawlDelaySeconds: probe.crawlDelaySeconds };
+}
+
+function isUrlAllowedByRobots(robots: ParsedRobots, url: string): { allowed: boolean; reason: string } {
+  const decision = evaluateRobots(robots, "JobEthiopiaBot", url);
+  return { allowed: decision.allowed, reason: decision.reason };
 }
 
 function isApprovedHttpsUrl(url: string, hostAllowed: (host: string) => boolean): boolean {
@@ -409,8 +469,10 @@ export class UnicefJobsAdapter implements SourceAdapter {
       this.options?.sleep ??
       ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
     const maxDetails = this.options?.maxDetailsPerRun ?? MAX_DETAIL_FETCHES_PER_RUN;
-    const crawlDelayMs =
-      this.options?.crawlDelayMs ?? UNICEF_CRAWL_DELAY_SECONDS * 1000;
+    const minCrawlDelayMs = Math.max(
+      UNICEF_CRAWL_DELAY_SECONDS * 1000,
+      this.options?.crawlDelayMs ?? 0,
+    );
 
     const db = await getDb();
     const source = await db.query.sources.findFirst({
@@ -445,6 +507,28 @@ export class UnicefJobsAdapter implements SourceAdapter {
     let cursor = claim.cursor;
 
     try {
+      const robotsPolicy = await loadUnicefRobotsPolicy();
+      if (!robotsPolicy.ok) {
+        cursor = releaseLease(cursor, nowFn());
+        await saveUnicefCursor(sourceId, owner, cursor);
+        return { success: false, error: `UNICEF robots.txt blocked crawl: ${robotsPolicy.error}` };
+      }
+
+      const crawlDelayMs = Math.max(
+        minCrawlDelayMs,
+        (robotsPolicy.crawlDelaySeconds ?? 0) * 1000,
+      );
+
+      const sitemapAllowed = isUrlAllowedByRobots(robotsPolicy.robots, UNICEF_SITEMAP_URL);
+      if (!sitemapAllowed.allowed) {
+        cursor = releaseLease(cursor, nowFn());
+        await saveUnicefCursor(sourceId, owner, cursor);
+        return {
+          success: false,
+          error: `UNICEF sitemap disallowed by robots.txt (${sitemapAllowed.reason})`,
+        };
+      }
+
       const sitemapResult = await fetchText(UNICEF_SITEMAP_URL, MAX_SITEMAP_BYTES);
       if (!sitemapResult.ok) {
         const failed = new Map<string, string>([["__sitemap__", sitemapResult.error]]);
@@ -476,6 +560,12 @@ export class UnicefJobsAdapter implements SourceAdapter {
         const failure = cursor.failures[entry.url];
         if (!shouldRetryFailedUrl(failure, cursor.cycle)) {
           failedUrls.set(entry.url, failure?.reason ?? "previous_failure_same_cycle");
+          continue;
+        }
+
+        const detailAllowed = isUrlAllowedByRobots(robotsPolicy.robots, entry.url);
+        if (!detailAllowed.allowed) {
+          failedUrls.set(entry.url, `disallowed_by_robots:${detailAllowed.reason}`);
           continue;
         }
 

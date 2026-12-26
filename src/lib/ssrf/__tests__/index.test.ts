@@ -951,3 +951,45 @@ describe("ssrfFetch body capture", () => {
     expect(result.text).toBe("Not Found");
   });
 });
+
+describe("ssrfFetch redirect hostname allowlist", () => {
+  function resolvePublic() {
+    mocks.mockResolve4.mockImplementation((h: string, cb: (err: Error | null, addrs?: string[]) => void) => {
+      if (h === "jobs.unicef.org") cb(null, ["8.8.8.8"]);
+      else if (h === "evil.example") cb(null, ["1.1.1.1"]);
+      else cb(new Error("ENOTFOUND"));
+    });
+  }
+
+  it("allows same-host redirects when hostname allowlist matches", async () => {
+    resolvePublic();
+    setupRedirectThen(302, "https://jobs.unicef.org/final", 200);
+    const result = await ssrfFetch("https://jobs.unicef.org/start", {
+      isAllowedHostname: (h: string) => h.toLowerCase() === "jobs.unicef.org",
+    });
+    expect(result.ok).toBe(true);
+    expect(result.status).toBe(200);
+  });
+
+  it("rejects cross-host redirects when hostname allowlist is set", async () => {
+    resolvePublic();
+    setupRedirectThen(302, "https://evil.example/steal", 200);
+    await expect(
+      ssrfFetch("https://jobs.unicef.org/start", {
+        isAllowedHostname: (h: string) => h.toLowerCase() === "jobs.unicef.org",
+      }),
+    ).rejects.toThrow(SsrfError);
+    expect(mocks.mockRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects initial URL when hostname allowlist does not match", async () => {
+    resolvePublic();
+    setupHttpMock(200);
+    await expect(
+      ssrfFetch("https://evil.example/start", {
+        isAllowedHostname: (h: string) => h.toLowerCase() === "jobs.unicef.org",
+      }),
+    ).rejects.toThrow(SsrfError);
+    expect(mocks.mockRequest).not.toHaveBeenCalled();
+  });
+});
