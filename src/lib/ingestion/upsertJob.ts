@@ -1,4 +1,4 @@
-import { db } from "../../db";
+import { getDb } from "@/db/runtime";
 import { jobs } from "../../db/schema/jobs";
 import { jobSources } from "../../db/schema/jobSources";
 import { generateSlug } from "./slug";
@@ -56,6 +56,7 @@ export interface UpsertJobResult {
 export async function upsertJob(
   input: UpsertJobInput,
 ): Promise<UpsertJobResult> {
+  const db = await getDb();
   return db.transaction(async (tx) => {
     const baseSlug = generateSlug(input.normalizedTitle);
 

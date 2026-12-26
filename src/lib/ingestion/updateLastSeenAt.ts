@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { db } from "../../db";
+import { getDb } from "@/db/runtime";
 import { jobSources } from "../../db/schema/jobSources";
 
 /**
@@ -14,6 +14,7 @@ import { jobSources } from "../../db/schema/jobSources";
  * @throws Database errors propagate to the caller without being swallowed
  */
 export async function updateLastSeenAt(jobSourceId: string): Promise<void> {
+  const db = await getDb();
   await db
     .update(jobSources)
     .set({ lastSeenAt: new Date() })

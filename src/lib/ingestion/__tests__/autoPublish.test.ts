@@ -13,20 +13,11 @@ const mocks = vi.hoisted(() => ({
   mockOnConflict: vi.fn(),
   mockEnqueue: vi.fn(),
   mockFacebookEnabled: vi.fn(),
+  mockGetDb: vi.fn(),
 }));
 
-vi.mock("@/db", () => ({
-  db: {
-    query: {
-      sources: {
-        findFirst: (...args: unknown[]) => mocks.mockSource(...args),
-      },
-      jobs: {
-        findFirst: (...args: unknown[]) => mocks.mockJob(...args),
-      },
-    },
-    transaction: (...args: unknown[]) => mocks.mockTransaction(...args),
-  },
+vi.mock("@/db/runtime", () => ({
+  getDb: (...args: unknown[]) => mocks.mockGetDb(...args),
 }));
 
 vi.mock("@/lib/admin/jobs", () => ({
@@ -98,6 +89,17 @@ function transactionTx() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.mockGetDb.mockResolvedValue({
+    query: {
+      sources: {
+        findFirst: (...args: unknown[]) => mocks.mockSource(...args),
+      },
+      jobs: {
+        findFirst: (...args: unknown[]) => mocks.mockJob(...args),
+      },
+    },
+    transaction: (...args: unknown[]) => mocks.mockTransaction(...args),
+  });
   mocks.mockSource.mockResolvedValue(SOURCE);
   mocks.mockJob.mockResolvedValue(JOB);
   mocks.mockAdapter.mockReturnValue({ fetchJobs: vi.fn() });
@@ -134,6 +136,16 @@ beforeEach(() => {
 });
 
 describe("autoPublishIngestedJob safety gates", () => {
+  it("uses async DB runtime and returns disabled when autoPublish is false (reachable path)", async () => {
+    mocks.mockSource.mockResolvedValue({ ...SOURCE, autoPublish: false });
+
+    const result = await autoPublishIngestedJob(JOB_ID, SOURCE_ID);
+
+    expect(mocks.mockGetDb).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({ published: false, reason: "AUTO_PUBLISH_DISABLED" });
+    expect(mocks.mockJob).not.toHaveBeenCalled();
+  });
+
   it("rejects a missing, inactive or unopted-in source", async () => {
     mocks.mockSource.mockResolvedValue(undefined);
     expect(await autoPublishIngestedJob(JOB_ID, SOURCE_ID)).toEqual({

@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { db } from "../../db";
+import { getDb } from "@/db/runtime";
 import { jobSources } from "../../db/schema/jobSources";
 import { canonicalizeUrl } from "../dedup/canonicalUrl";
 
@@ -33,6 +33,7 @@ export interface CreateJobSourceInput {
 export async function createJobSource(
   input: CreateJobSourceInput,
 ): Promise<string> {
+  const db = await getDb();
   return db.transaction(async (tx) => {
     // Check if the relationship already exists for this (jobId, sourceId)
     const existing = await tx.query.jobSources.findFirst({

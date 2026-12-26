@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { db } from "@/db";
+import { getDb } from "@/db/runtime";
 import { jobs } from "@/db/schema/jobs";
 import { sources } from "@/db/schema/sources";
 import { validateJobForPublish } from "@/lib/admin/jobs";
@@ -78,6 +78,7 @@ export async function autoPublishIngestedJob(
   jobId: string,
   sourceId: string,
 ): Promise<AutoPublishResult> {
+  const db = await getDb();
   const source = await db.query.sources.findFirst({
     where: eq(sources.id, sourceId),
     columns: {

@@ -15,6 +15,14 @@ import {
   getAutomatedAirlineProviders,
   isAllowedAirlineHost,
 } from "@/lib/sources/providers/registry";
+import {
+  getAutomatedUnfpaWebsiteUrls,
+  isAllowedUnfpaHost,
+} from "@/lib/sources/providers/unfpa";
+import {
+  getAutomatedUnicefWebsiteUrls,
+  isAllowedUnicefHost,
+} from "@/lib/sources/providers/unicef";
 import { isFacebookIngestionEnabled } from "@/lib/facebook/config";
 import { getAdapterForSourceRecord } from "@/lib/sources/adapters";
 
@@ -79,17 +87,45 @@ function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function automatedAirlineHostPatterns(): string[] {
-  const hosts = new Set<string>();
-  for (const provider of getAutomatedAirlineProviders()) {
-    for (const host of provider.hosts) {
-      hosts.add(host.toLowerCase());
-    }
-  }
-  return [...hosts].map(
+function hostPatternsFor(hosts: Iterable<string>): string[] {
+  const normalized = new Set<string>();
+  for (const host of hosts) normalized.add(host.toLowerCase());
+  return [...normalized].map(
     (host) =>
       `^https?://(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)*${escapeRegex(host)}(?:[/?#]\\S*)?$`,
   );
+}
+
+function exactHostPatternsFor(hosts: Iterable<string>): string[] {
+  const normalized = new Set<string>();
+  for (const host of hosts) normalized.add(host.toLowerCase());
+  return [...normalized].map(
+    (host) => `^https?://${escapeRegex(host)}(?:[/?#]\\S*)?$`,
+  );
+}
+
+function automatedWebsiteHostPatterns(): string[] {
+  const airlineHosts = new Set<string>();
+  for (const provider of getAutomatedAirlineProviders()) {
+    for (const host of provider.hosts) airlineHosts.add(host.toLowerCase());
+  }
+
+  const exactHosts = new Set<string>();
+  for (const url of [
+    ...getAutomatedUnfpaWebsiteUrls(),
+    ...getAutomatedUnicefWebsiteUrls(),
+  ]) {
+    try {
+      exactHosts.add(new URL(url).hostname.toLowerCase());
+    } catch {
+      // ignore invalid config constant
+    }
+  }
+
+  return [
+    ...hostPatternsFor(airlineHosts),
+    ...exactHostPatternsFor(exactHosts),
+  ];
 }
 
 /**
@@ -184,8 +220,6 @@ export function isUsableAbsoluteHttpUrl(baseUrl: string | null): boolean {
 /**
  * Validates a WEBSITE source URL against the automated airline registry.
  *
- * The same URL and host rules are encoded in the SQL predicates below so
- * ineligible rows cannot consume the selection LIMIT before this check.
  * WEBSITE policy remains stricter than structured feeds: no explicit port.
  */
 export function isApprovedAutomatedAirlineWebsiteUrl(
@@ -197,6 +231,27 @@ export function isApprovedAutomatedAirlineWebsiteUrl(
   const authority = trimmed.slice(schemeSeparator + 3).split(/[/?#]/, 1)[0];
   if (authority.includes(":")) return false;
   return isAllowedAirlineHost(new URL(trimmed).hostname);
+}
+
+/**
+ * Validates a WEBSITE source URL against approved automated website providers
+ * (airline allow-list + exact approved UN agency hosts). Same strict URL/port
+ * rules as airline websites. SQL predicates below encode the same constraints.
+ */
+export function isApprovedAutomatedWebsiteUrl(
+  baseUrl: string | null,
+): boolean {
+  if (!isUsableAbsoluteHttpUrl(baseUrl)) return false;
+  const trimmed = baseUrl!.trim();
+  const schemeSeparator = trimmed.indexOf("://");
+  const authority = trimmed.slice(schemeSeparator + 3).split(/[/?#]/, 1)[0];
+  if (authority.includes(":")) return false;
+  const host = new URL(trimmed).hostname;
+  return (
+    isAllowedAirlineHost(host) ||
+    isAllowedUnfpaHost(host) ||
+    isAllowedUnicefHost(host)
+  );
 }
 
 export function isSourceDueAt(
@@ -246,7 +301,7 @@ function usableHttpUrlPredicate(): SQL {
 }
 
 function websiteEligibilityPredicate(): SQL {
-  const patterns = automatedAirlineHostPatterns();
+  const patterns = automatedWebsiteHostPatterns();
   if (patterns.length === 0) {
     return sql`false`;
   }
@@ -281,10 +336,12 @@ function eligibilityPredicate(now: Date): SQL {
   }
 
   const automatedProvider = getAutomatedAirlineProviders()[0];
-  if (
-    automatedProvider &&
-    adapterAvailable("WEBSITE", automatedProvider.careersUrl)
-  ) {
+  const hasAutomatedWebsiteProvider =
+    (!!automatedProvider &&
+      adapterAvailable("WEBSITE", automatedProvider.careersUrl)) ||
+    getAutomatedUnfpaWebsiteUrls().some((url) => adapterAvailable("WEBSITE", url)) ||
+    getAutomatedUnicefWebsiteUrls().some((url) => adapterAvailable("WEBSITE", url));
+  if (hasAutomatedWebsiteProvider) {
     typeClauses.push(websiteEligibilityPredicate());
   }
 
@@ -343,7 +400,7 @@ export async function selectEligibleDueSources(
       return isUsableAbsoluteHttpUrl(row.baseUrl);
     }
     if (row.sourceType === "WEBSITE") {
-      return isApprovedAutomatedAirlineWebsiteUrl(row.baseUrl);
+      return isApprovedAutomatedWebsiteUrl(row.baseUrl);
     }
     if (row.sourceType === "FACEBOOK") {
       return isFacebookIngestionEnabled();

@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { db } from "../../db";
+import { getDb } from "@/db/runtime";
 import { jobs } from "../../db/schema/jobs";
 import { jobSources } from "../../db/schema/jobSources";
 import { normalizeApplicantEligibility } from "../jobs/applicantEligibility";
@@ -57,6 +57,7 @@ export function contentChanged(
 export async function getStoredHash(
   jobSourceId: string,
 ): Promise<string | null> {
+  const db = await getDb();
   const row = await db.query.jobSources.findFirst({
     where: eq(jobSources.id, jobSourceId),
     columns: { rawHash: true },
@@ -86,6 +87,7 @@ export async function getStoredHash(
  * @throws If the transaction fails, the error propagates without being swallowed
  */
 export async function updateJob(input: UpdateJobInput): Promise<boolean> {
+  const db = await getDb();
   let contentUpdated = true;
 
   await db.transaction(async (tx) => {

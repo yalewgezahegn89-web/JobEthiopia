@@ -2,14 +2,10 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const mockJobSourcesFindFirst = vi.fn();
 const mockJobsFindFirst = vi.fn();
+const mockGetDb = vi.fn();
 
-vi.mock("../../../db", () => ({
-  db: {
-    query: {
-      jobSources: { findFirst: (...args: unknown[]) => mockJobSourcesFindFirst(...args) },
-      jobs: { findFirst: (...args: unknown[]) => mockJobsFindFirst(...args) },
-    },
-  },
+vi.mock("@/db/runtime", () => ({
+  getDb: (...args: unknown[]) => mockGetDb(...args),
 }));
 
 import { detectDuplicate } from "../index";
@@ -37,6 +33,13 @@ function collectSqlParams(chunk: unknown): unknown[] {
 beforeEach(() => {
   mockJobSourcesFindFirst.mockReset();
   mockJobsFindFirst.mockReset();
+  mockGetDb.mockReset();
+  mockGetDb.mockResolvedValue({
+    query: {
+      jobSources: { findFirst: (...args: unknown[]) => mockJobSourcesFindFirst(...args) },
+      jobs: { findFirst: (...args: unknown[]) => mockJobsFindFirst(...args) },
+    },
+  });
 });
 
 const baseInput = {

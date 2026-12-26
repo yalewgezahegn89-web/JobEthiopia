@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { db } from "../../db";
+import { getDb } from "@/db/runtime";
 import { jobs } from "../../db/schema/jobs";
 import { jobSources } from "../../db/schema/jobSources";
 import {
@@ -57,6 +57,7 @@ export async function ingestJob(
   if (!validation.success) {
     throw new Error(`Invalid job input: ${validation.error}`);
   }
+  const db = await getDb();
 
   // 1. Normalize raw input
   const normalizedTitle = normalizeTitle(input.title);

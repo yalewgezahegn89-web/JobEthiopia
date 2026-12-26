@@ -5,6 +5,7 @@ import {
   boolean,
   integer,
   timestamp,
+  jsonb,
   index,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
@@ -64,6 +65,13 @@ export const sources = pgTable(
       "facebook_content_use_state",
     ).default("NOT_RECORDED"),
     facebookAuthorizationNote: text("facebook_authorization_note"),
+
+    /**
+     * Durable, versioned ingestion progress cursor (JSONB). Used by adapters
+     * that need bounded repeatable pagination across scheduled runs (e.g.
+     * sitemap-based sources). Null means no cursor recorded yet.
+     */
+    ingestionCursor: jsonb("ingestion_cursor"),
   },
   (t) => [
     index("sources_source_type_idx").on(t.sourceType),

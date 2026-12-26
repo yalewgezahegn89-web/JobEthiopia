@@ -7,40 +7,11 @@ const mocks = vi.hoisted(() => ({
   jobUpdateValues: {} as Record<string, unknown>,
   jobSourceUpdateCalls: 0,
   jobSourceUpdateValues: {} as Record<string, unknown>,
+  mockGetDb: vi.fn(),
 }));
 
-vi.mock("../../../db", () => ({
-  db: {
-    transaction: (callback: (tx: unknown) => Promise<unknown>) =>
-      callback({
-        select: () => ({
-          from: () => ({
-            where: () => ({
-              limit: () => {
-                mocks.jobSelectCalls += 1;
-                return Promise.resolve(
-                  mocks.jobRow ? [mocks.jobRow] : [],
-                );
-              },
-            }),
-          }),
-        }),
-        update: () => ({
-          set: (values: Record<string, unknown>) => {
-            if (Object.prototype.hasOwnProperty.call(values, "rawHash")) {
-              mocks.jobSourceUpdateCalls += 1;
-              mocks.jobSourceUpdateValues = values;
-            } else {
-              mocks.jobUpdateCalls += 1;
-              mocks.jobUpdateValues = values;
-            }
-            return {
-              where: () => Promise.resolve([]),
-            };
-          },
-        }),
-      }),
-  },
+vi.mock("@/db/runtime", () => ({
+  getDb: (...args: unknown[]) => mocks.mockGetDb(...args),
 }));
 
 import { updateJob } from "../updateJob";
@@ -72,6 +43,40 @@ const INPUT = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.mockGetDb.mockResolvedValue({
+    transaction: (callback: (tx: unknown) => Promise<unknown>) =>
+      callback({
+        select: () => ({
+          from: () => ({
+            where: () => ({
+              limit: () => {
+                mocks.jobSelectCalls += 1;
+                return Promise.resolve(
+                  mocks.jobRow ? [mocks.jobRow] : [],
+                );
+              },
+            }),
+          }),
+        }),
+        update: () => ({
+          set: (values: Record<string, unknown>) => {
+            if (Object.prototype.hasOwnProperty.call(values, "rawHash")) {
+              mocks.jobSourceUpdateCalls += 1;
+              mocks.jobSourceUpdateValues = values;
+            } else {
+              mocks.jobUpdateCalls += 1;
+              mocks.jobUpdateValues = values;
+            }
+            return {
+              where: () => Promise.resolve([]),
+            };
+          },
+        }),
+      }),
+    query: {
+      jobSources: { findFirst: vi.fn().mockResolvedValue(null) },
+    },
+  });
   mocks.jobRow = { id: "job-1", status: "DRAFT" };
   mocks.jobSelectCalls = 0;
   mocks.jobUpdateCalls = 0;

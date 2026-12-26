@@ -5,26 +5,10 @@ const mockDbUpdate = vi.fn(() => ({
     where: vi.fn().mockResolvedValue([]),
   })),
 }));
+const mockGetDb = vi.fn();
 
-vi.mock("../../../db", () => ({
-  db: {
-    update: () => mockDbUpdate(),
-    query: {
-      organizations: { findFirst: vi.fn().mockResolvedValue(null) },
-      locations: { findFirst: vi.fn().mockResolvedValue(null) },
-      professions: { findFirst: vi.fn().mockResolvedValue(null) },
-      categories: { findFirst: vi.fn().mockResolvedValue(null) },
-      jobSources: { findFirst: vi.fn().mockResolvedValue(null) },
-      jobs: { findFirst: vi.fn().mockResolvedValue(null) },
-    },
-    insert: vi.fn(() => ({
-      values: vi.fn(() => ({
-        onConflictDoNothing: vi.fn(() => ({
-          returning: vi.fn().mockResolvedValue([]),
-        })),
-      })),
-    })),
-  },
+vi.mock("@/db/runtime", () => ({
+  getDb: (...args: unknown[]) => mockGetDb(...args),
 }));
 
 vi.mock("../../validations/rawJobInput", () => ({
@@ -106,6 +90,24 @@ const validInput = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockGetDb.mockResolvedValue({
+    update: () => mockDbUpdate(),
+    query: {
+      organizations: { findFirst: vi.fn().mockResolvedValue(null) },
+      locations: { findFirst: vi.fn().mockResolvedValue(null) },
+      professions: { findFirst: vi.fn().mockResolvedValue(null) },
+      categories: { findFirst: vi.fn().mockResolvedValue(null) },
+      jobSources: { findFirst: vi.fn().mockResolvedValue(null) },
+      jobs: { findFirst: vi.fn().mockResolvedValue(null) },
+    },
+    insert: vi.fn(() => ({
+      values: vi.fn(() => ({
+        onConflictDoNothing: vi.fn(() => ({
+          returning: vi.fn().mockResolvedValue([]),
+        })),
+      })),
+    })),
+  });
 
   mockValidate.mockReturnValue({ success: true, data: validInput as never });
   mockResolveOrg.mockResolvedValue("org-1");

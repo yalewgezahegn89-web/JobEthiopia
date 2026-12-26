@@ -79,6 +79,60 @@ describe("source-record adapter resolution", () => {
     ).toBeNull();
   });
 
+  it("adapts exact approved UNFPA WEBSITE host only", () => {
+    expect(
+      getAdapterForSourceRecord({
+        sourceType: "WEBSITE",
+        baseUrl: "https://www.unfpa.org/jobs",
+      }),
+    ).toBeTruthy();
+    expect(
+      getAdapterForSourceRecord({
+        sourceType: "WEBSITE",
+        baseUrl: "https://jobs.unfpa.org",
+      }),
+    ).toBeNull();
+    expect(
+      getAdapterForSourceRecord({
+        sourceType: "WEBSITE",
+        baseUrl: "https://unfpa.org/jobs",
+      }),
+    ).toBeNull();
+    expect(
+      getAdapterForSourceRecord({
+        sourceType: "WEBSITE",
+        baseUrl: "https://evil-unfpa.org",
+      }),
+    ).toBeNull();
+  });
+
+  it("adapts exact approved UNICEF WEBSITE host only", () => {
+    expect(
+      getAdapterForSourceRecord({
+        sourceType: "WEBSITE",
+        baseUrl: "https://jobs.unicef.org",
+      }),
+    ).toBeTruthy();
+    expect(
+      getAdapterForSourceRecord({
+        sourceType: "WEBSITE",
+        baseUrl: "https://jobs.unicef.org/jobs/search?query=ethiopia",
+      }),
+    ).toBeTruthy();
+    expect(
+      getAdapterForSourceRecord({
+        sourceType: "WEBSITE",
+        baseUrl: "https://www.unicef.org/jobs",
+      }),
+    ).toBeNull();
+    expect(
+      getAdapterForSourceRecord({
+        sourceType: "WEBSITE",
+        baseUrl: "https://evil-jobs.unicef.org",
+      }),
+    ).toBeNull();
+  });
+
   it("never adapts manual source types", () => {
     for (const sourceType of ["MANUAL", "EMPLOYER", "OTHER"]) {
       expect(

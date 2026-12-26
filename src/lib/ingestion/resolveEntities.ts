@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { db } from "../../db";
+import { getDb } from "@/db/runtime";
 import { organizations } from "../../db/schema/organizations";
 import { locations } from "../../db/schema/locations";
 import { professions } from "../../db/schema/professions";
@@ -25,6 +25,7 @@ import { generateSlug } from "./slug";
 export async function resolveOrganization(name: string): Promise<string> {
   const normalizedName = normalizeOrganization(name);
   const slug = generateSlug(normalizedName);
+  const db = await getDb();
 
   const existing = await db.query.organizations.findFirst({
     where: eq(organizations.slug, slug),
@@ -60,6 +61,7 @@ export async function resolveLocation(
 ): Promise<string | null> {
   const slug = normalizeLocation(name);
   if (!slug) return null;
+  const db = await getDb();
 
   const existing = await db.query.locations.findFirst({
     where: eq(locations.slug, slug),
@@ -96,6 +98,7 @@ export async function resolveLocation(
 export async function resolveProfession(name: string): Promise<string> {
   const normalizedName = normalizeOrganization(name);
   const slug = generateSlug(normalizedName);
+  const db = await getDb();
 
   const existing = await db.query.professions.findFirst({
     where: eq(professions.slug, slug),
@@ -130,6 +133,7 @@ export async function resolveProfession(name: string): Promise<string> {
 export async function resolveCategory(name: string): Promise<string> {
   const normalizedName = normalizeOrganization(name);
   const slug = generateSlug(normalizedName);
+  const db = await getDb();
 
   const existing = await db.query.categories.findFirst({
     where: eq(categories.slug, slug),

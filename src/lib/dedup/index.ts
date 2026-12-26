@@ -1,5 +1,5 @@
 import { eq, and, ilike, isNull, desc } from "drizzle-orm";
-import { db } from "../../db";
+import { getDb } from "@/db/runtime";
 import { jobSources } from "../../db/schema/jobSources";
 import { jobs } from "../../db/schema/jobs";
 import { canonicalizeUrl } from "./canonicalUrl";
@@ -22,6 +22,7 @@ import type {
 export async function detectDuplicate(
   input: DuplicateDetectionInput,
 ): Promise<DuplicateDetectionResult> {
+  const db = await getDb();
   const {
     sourceId,
     externalId,

@@ -50,6 +50,7 @@ import {
   getSelectionLimit,
   HOST_SQL_PATTERN,
   isApprovedAutomatedAirlineWebsiteUrl,
+  isApprovedAutomatedWebsiteUrl,
   isSourceDueAt,
   isUsableAbsoluteHttpUrl,
   NUMERIC_HEX_IP_SQL_PATTERN,
@@ -784,5 +785,32 @@ describe("selectEligibleDueSources", () => {
     expect(mocks.getAdapterForSourceRecord).toHaveBeenCalledWith(
       expect.objectContaining({ id: "web-ok", sourceType: "WEBSITE" }),
     );
+  });
+});
+
+describe("UNFPA website selection guard", () => {
+  it("accepts exact approved UNFPA host and rejects non-approved hosts", () => {
+    expect(isApprovedAutomatedWebsiteUrl("https://www.unfpa.org/jobs")).toBe(true);
+    expect(isApprovedAutomatedWebsiteUrl("https://www.unfpa.org")).toBe(true);
+    expect(isApprovedAutomatedWebsiteUrl("https://jobs.unfpa.org")).toBe(false);
+    expect(isApprovedAutomatedWebsiteUrl("https://unfpa.org/jobs")).toBe(false);
+    expect(isApprovedAutomatedWebsiteUrl("https://example.com/jobs")).toBe(false);
+    expect(isApprovedAutomatedWebsiteUrl("https://www.unfpa.org:8443/jobs")).toBe(false);
+  });
+
+  it("keeps airline-only guard airline-only", () => {
+    expect(isApprovedAutomatedAirlineWebsiteUrl("https://www.unfpa.org/jobs")).toBe(false);
+    expect(isApprovedAutomatedAirlineWebsiteUrl("https://www.ethiopianairlines.com/corporate/careers")).toBe(true);
+  });
+});
+
+describe("UNICEF website selection guard", () => {
+  it("accepts exact approved UNICEF host and rejects non-approved hosts", () => {
+    expect(isApprovedAutomatedWebsiteUrl("https://jobs.unicef.org")).toBe(true);
+    expect(isApprovedAutomatedWebsiteUrl("https://jobs.unicef.org/jobs")).toBe(true);
+    expect(isApprovedAutomatedWebsiteUrl("https://www.unicef.org")).toBe(false);
+    expect(isApprovedAutomatedWebsiteUrl("https://unicef.org")).toBe(false);
+    expect(isApprovedAutomatedWebsiteUrl("https://evil-jobs.unicef.org")).toBe(false);
+    expect(isApprovedAutomatedWebsiteUrl("https://jobs.unicef.org:8443/jobs")).toBe(false);
   });
 });

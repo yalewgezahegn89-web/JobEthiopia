@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const mockExecute = vi.fn();
+const mockGetDb = vi.fn();
 
-vi.mock("@/db", () => ({
-  db: { execute: (...args: unknown[]) => mockExecute(...args) },
+vi.mock("@/db/runtime", () => ({
+  getDb: (...args: unknown[]) => mockGetDb(...args),
 }));
 
 import { GET } from "@/app/api/health/route";
@@ -13,6 +14,7 @@ import { READINESS_TIMEOUT_MS } from "@/lib/observability/health";
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockGetDb.mockResolvedValue({ execute: (...args: unknown[]) => mockExecute(...args) });
   mockExecute.mockResolvedValue([]);
 });
 

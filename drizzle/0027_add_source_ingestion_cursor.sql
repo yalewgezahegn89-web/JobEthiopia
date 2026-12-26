@@ -1,0 +1,1 @@
+ALTER TABLE "sources" ADD COLUMN "ingestion_cursor" jsonb;

@@ -3,21 +3,11 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const mocks = vi.hoisted(() => ({
   mockFindFirst: vi.fn(),
   mockUpdate: vi.fn(),
+  mockGetDb: vi.fn(),
 }));
 
-vi.mock("@/db", () => ({
-  db: {
-    query: {
-      sources: {
-        findFirst: (...args: unknown[]) => mocks.mockFindFirst(...args),
-      },
-    },
-    update: () => ({
-      set: () => ({
-        where: (...args: unknown[]) => mocks.mockUpdate(...args),
-      }),
-    }),
-  },
+vi.mock("@/db/runtime", () => ({
+  getDb: (...args: unknown[]) => mocks.mockGetDb(...args),
 }));
 
 vi.mock("@/db/schema/sources", () => ({
@@ -36,10 +26,28 @@ import {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.mockGetDb.mockResolvedValue({
+    query: {
+      sources: {
+        findFirst: (...args: unknown[]) => mocks.mockFindFirst(...args),
+      },
+    },
+    update: () => ({
+      set: () => ({
+        where: (...args: unknown[]) => mocks.mockUpdate(...args),
+      }),
+    }),
+  });
   mocks.mockUpdate.mockResolvedValue([]);
 });
 
 describe("autoDeactivateIfUnhealthy", () => {
+  it("uses the async database runtime (no synchronous db facade)", async () => {
+    mocks.mockFindFirst.mockResolvedValue(undefined);
+    await autoDeactivateIfUnhealthy("source-1");
+    expect(mocks.mockGetDb).toHaveBeenCalledTimes(1);
+  });
+
   it("returns false when source does not exist", async () => {
     mocks.mockFindFirst.mockResolvedValue(undefined);
     const result = await autoDeactivateIfUnhealthy("source-1");

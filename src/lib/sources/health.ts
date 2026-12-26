@@ -1,5 +1,5 @@
 import { eq, sql } from "drizzle-orm";
-import { db } from "../../db";
+import { getDb } from "@/db/runtime";
 import { sources } from "../../db/schema/sources";
 import type { SourceHealthStatus } from "./types";
 
@@ -28,6 +28,7 @@ export async function recordSuccessfulCheck(
   sourceId: string,
 ): Promise<SourceHealthStatus | null> {
   const now = new Date();
+  const db = await getDb();
 
   const [updated] = await db
     .update(sources)
@@ -80,6 +81,7 @@ export async function recordFailedCheck(
   errorMessage: string,
 ): Promise<SourceHealthStatus | null> {
   const now = new Date();
+  const db = await getDb();
 
   const [updated] = await db
     .update(sources)
@@ -133,6 +135,7 @@ export async function isSourceDueForCheck(
   sourceId: string,
   at: Date = new Date(),
 ): Promise<boolean | null> {
+  const db = await getDb();
   const source = await db.query.sources.findFirst({
     where: eq(sources.id, sourceId),
     columns: {
@@ -167,6 +170,7 @@ export async function isSourceDueForCheck(
 export async function getSourceHealth(
   sourceId: string,
 ): Promise<SourceHealthStatus | null> {
+  const db = await getDb();
   const source = await db.query.sources.findFirst({
     where: eq(sources.id, sourceId),
     columns: {
@@ -206,6 +210,7 @@ export async function autoDeactivateIfUnhealthy(
   sourceId: string,
 ): Promise<boolean> {
   try {
+    const db = await getDb();
     const source = await db.query.sources.findFirst({
       where: eq(sources.id, sourceId),
       columns: {
