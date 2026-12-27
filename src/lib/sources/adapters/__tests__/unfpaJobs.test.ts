@@ -267,6 +267,154 @@ describe("UnfpaJobsAdapter", () => {
     expect(result.jobs[0].externalId).toBe("unfpa:2:req:r2");
   });
 
+  it("rejects mismatched detail ID and does not leak mismatched detail content", async () => {
+    mocks.ssrfFetch
+      .mockResolvedValueOnce(okJson(listingPage([listingRecord({ Id: "111", Title: "Listing Vacancy" })], 1)))
+      // Detail belongs to a different vacancy.
+      .mockResolvedValueOnce(okJson(detailPayload({
+        Id: "999",
+        RequisitionId: "wrong-req",
+        Title: "Wrong Vacancy",
+        ExternalDescriptionStr: "<p>Wrong description</p>",
+        ExternalResponsibilitiesStr: "<p>Wrong responsibilities</p>",
+        ExternalQualificationsStr: "<p>Wrong qualifications</p>",
+      })));
+
+    const result = await new UnfpaJobsAdapter().fetchJobs("source-unfpa");
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.error).toContain("detail extraction failed");
+    expect(result.error).toContain("1");
+    expect(result.error).not.toContain("Wrong");
+    expect(result.error).not.toContain("999");
+  });
+
+  it("fails when all detail requests fail/mismatch/malformed (no misleading empty success)", async () => {
+    mocks.ssrfFetch
+      .mockResolvedValueOnce(okJson(listingPage([
+        listingRecord({ Id: "1", Title: "One" }),
+        listingRecord({ Id: "2", Title: "Two" }),
+      ], 2)))
+      .mockResolvedValueOnce({ ok: false, status: 500, text: "" }) // network/HTTP failure
+      .mockResolvedValueOnce(okJson({ nope: true })); // malformed detail
+
+    const result = await new UnfpaJobsAdapter().fetchJobs("source-unfpa");
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.error).toMatch(/UNFPA detail extraction failed for all 2 listing record\(s\)/);
+  });
+
+  it("returns success with zero jobs for a legitimate empty listing", async () => {
+    mocks.ssrfFetch.mockResolvedValueOnce(okJson(listingPage([], 0)));
+
+    const result = await new UnfpaJobsAdapter().fetchJobs("source-unfpa");
+    expect(result).toEqual({ success: true, jobs: [] });
+  });
+
+  it("keeps partial valid extraction when another detail is mismatched", async () => {
+    mocks.ssrfFetch
+      .mockResolvedValueOnce(okJson(listingPage([
+        listingRecord({ Id: "1", Title: "Good Vacancy" }),
+        listingRecord({ Id: "2", Title: "Other Vacancy" }),
+      ], 2)))
+      .mockResolvedValueOnce(okJson(detailPayload({ Id: "999", RequisitionId: "wrong", Title: "Wrong", ExternalDescriptionStr: "<p>Wrong</p>" })))
+      .mockResolvedValueOnce(okJson(detailPayload({ Id: "2", RequisitionId: "r2", Title: "Other Vacancy", ExternalDescriptionStr: "<p>Good desc</p>" })));
+
+    const result = await new UnfpaJobsAdapter().fetchJobs("source-unfpa");
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.jobs).toHaveLength(1);
+    expect(result.jobs[0].title).toBe("Other Vacancy");
+    expect(result.jobs[0].externalId).toBe("unfpa:2:req:r2");
+    expect(result.jobs[0].description).toContain("Good desc");
+  });
+
+  it("fails when listings exist but every detail lacks usable description", async () => {
+    mocks.ssrfFetch
+      .mockResolvedValueOnce(okJson(listingPage([listingRecord({ Id: "1" })], 1)))
+      .mockResolvedValueOnce(okJson(detailPayload({ Id: "1", ExternalDescriptionStr: null, ShortDescriptionStr: null })));
+
+    const result = await new UnfpaJobsAdapter().fetchJobs("source-unfpa");
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.error).toMatch(/UNFPA detail extraction failed for all 1 listing record\(s\)/);
+  });
+
+  it("does not return empty success when page 0 details all fail and page 1 listing request fails", async () => {
+    const page0 = listingPage(
+      Array.from({ length: 10 }, (_, i) => listingRecord({ Id: String(i + 1), Title: `Job ${i + 1}` })),
+      11,
+      0,
+    );
+    mocks.ssrfFetch.mockImplementation(async (url: string) => {
+      if (url.includes("recruitingCEJobRequisitions")) {
+        if (url.includes("offset%3D0")) return okJson(page0);
+        if (url.includes("offset%3D10")) return { ok: false, status: 500, text: "" }; // page 1 fails
+        return okJson(listingPage([], 11, 20));
+      }
+      // all page 0 detail requests fail
+      return { ok: false, status: 500, text: "" };
+    });
+
+    const result = await new UnfpaJobsAdapter().fetchJobs("source-unfpa");
+    if (result.success) {
+      throw new Error("Expected adapter failure, but extraction succeeded");
+    }
+    expect(result.error).toContain("before any usable vacancy was extracted");
+    expect(result.error).toContain("HTTP 500");
+  });
+
+  it("does not return empty success when page 0 details all fail and page 1 listing is malformed", async () => {
+    const page0 = listingPage(
+      Array.from({ length: 10 }, (_, i) => listingRecord({ Id: String(i + 1), Title: `Job ${i + 1}` })),
+      11,
+      0,
+    );
+    mocks.ssrfFetch.mockImplementation(async (url: string) => {
+      if (url.includes("recruitingCEJobRequisitions")) {
+        if (url.includes("offset%3D0")) return okJson(page0);
+        if (url.includes("offset%3D10")) return okJson({ nope: true }); // malformed page 1
+        return okJson(listingPage([], 11, 20));
+      }
+      // all page 0 detail requests fail
+      return { ok: false, status: 500, text: "" };
+    });
+
+    const result = await new UnfpaJobsAdapter().fetchJobs("source-unfpa");
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.error).toContain("before any usable vacancy was extracted");
+    expect(result.error).toContain("Invalid UNFPA listing response shape");
+  });
+
+  it("preserves valid jobs when page 1 listing fails after partial extraction", async () => {
+    const page0 = listingPage(
+      Array.from({ length: 10 }, (_, i) => listingRecord({ Id: String(i + 1), Title: `Job ${i + 1}` })),
+      11,
+      0,
+    );
+    mocks.ssrfFetch.mockImplementation(async (url: string) => {
+      if (url.includes("recruitingCEJobRequisitions")) {
+        if (url.includes("offset%3D0")) return okJson(page0);
+        if (url.includes("offset%3D10")) return { ok: false, status: 500, text: "" };
+        return okJson(listingPage([], 11, 20));
+      }
+      const m = url.match(/Id%3D%22(\d+)%22/);
+      const id = m?.[1] ?? "x";
+      // first detail succeeds, rest fail
+      if (id === "1") {
+        return okJson(detailPayload({ Id: "1", RequisitionId: "r1", Title: "Job 1", ExternalDescriptionStr: "<p>Desc 1</p>" }));
+      }
+      return { ok: false, status: 500, text: "" };
+    });
+
+    const result = await new UnfpaJobsAdapter().fetchJobs("source-unfpa");
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.jobs).toHaveLength(1);
+    expect(result.jobs[0].externalId).toBe("unfpa:1:req:r1");
+  });
+
   it("returns failure for malformed listing response", async () => {
     mocks.ssrfFetch.mockResolvedValueOnce(okJson({ nope: true }));
     const result = await new UnfpaJobsAdapter().fetchJobs("source-unfpa");

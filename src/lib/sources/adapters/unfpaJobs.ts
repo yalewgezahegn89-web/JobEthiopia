@@ -292,20 +292,49 @@ export class UnfpaJobsAdapter implements SourceAdapter {
     let offset = 0;
     let totalJobsCount: number | null = null;
     let detailFetches = 0;
+    let listingRecordsSeen = 0;
+    let detailFailures = 0;
 
     for (let page = 0; page < MAX_PAGES && jobs.length < MAX_ITEMS; page++) {
       const listingResult = await fetchJson(buildListingUrl(offset, MAX_LISTING_LIMIT));
       if (!listingResult.ok) {
-        return page === 0
-          ? { success: false, error: listingResult.error }
-          : { success: true, jobs };
+        if (page === 0) {
+          return { success: false, error: listingResult.error };
+        }
+        // A. Valid partial extraction already exists.
+        if (jobs.length > 0) {
+          return { success: true, jobs };
+        }
+        // B. No vacancy records encountered at all (defensive).
+        if (listingRecordsSeen === 0) {
+          return { success: true, jobs: [] };
+        }
+        // C. Records were seen but none usable; do not report empty success.
+        return {
+          success: false,
+          error: `UNFPA listing page failed before any usable vacancy was extracted: ${listingResult.error}`,
+        };
       }
 
       const parsed = parseUnfpaListingPage(listingResult.data);
       if (!parsed) {
-        return page === 0
-          ? { success: false, error: "Invalid UNFPA listing response shape" }
-          : { success: true, jobs };
+        if (page === 0) {
+          return { success: false, error: "Invalid UNFPA listing response shape" };
+        }
+        // A. Valid partial extraction already exists.
+        if (jobs.length > 0) {
+          return { success: true, jobs };
+        }
+        // B. No vacancy records encountered at all (defensive).
+        if (listingRecordsSeen === 0) {
+          return { success: true, jobs: [] };
+        }
+        // C. Records were seen but none usable; do not report empty success.
+        return {
+          success: false,
+          error:
+            "UNFPA listing page failed before any usable vacancy was extracted: Invalid UNFPA listing response shape",
+        };
       }
 
       totalJobsCount = parsed.totalJobsCount ?? totalJobsCount;
@@ -314,19 +343,51 @@ export class UnfpaJobsAdapter implements SourceAdapter {
 
       for (const listing of records) {
         if (jobs.length >= MAX_ITEMS || detailFetches >= MAX_DETAIL_FETCHES) break;
+        listingRecordsSeen += 1;
 
         detailFetches += 1;
         const detailResult = await fetchJson(buildDetailUrl(listing.id));
         const detail = detailResult.ok ? parseUnfpaDetail(detailResult.data) : null;
 
-        // Individual detail failure/missing description: skip without fabricating.
+        // Reject mismatched detail identity: never associate another vacancy's
+        // detail payload with this listing.
+        if (detail && detail.id !== listing.id) {
+          detailFailures += 1;
+          continue;
+        }
+
+        if (!detail) {
+          // Detail request failed or response was malformed.
+          detailFailures += 1;
+          continue;
+        }
+
+        // Individual detail missing description: skip without fabricating.
         const job = toRawJob(listing, detail, sourceId);
-        if (job) jobs.push(job);
+        if (job) {
+          jobs.push(job);
+        } else {
+          detailFailures += 1;
+        }
       }
 
       offset += records.length;
       if (totalJobsCount !== null && offset >= totalJobsCount) break;
       if (records.length < MAX_LISTING_LIMIT) break;
+    }
+
+    // Valid empty listing: no vacancy records were returned by listing API.
+    if (listingRecordsSeen === 0) {
+      return { success: true, jobs: [] };
+    }
+
+    // If listing returned vacancies but nothing usable could be extracted, fail
+    // explicitly (do not report misleading empty success).
+    if (jobs.length === 0 && detailFailures > 0) {
+      return {
+        success: false,
+        error: `UNFPA detail extraction failed for all ${detailFailures} listing record(s)`,
+      };
     }
 
     return { success: true, jobs };
